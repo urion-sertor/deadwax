@@ -9,7 +9,7 @@
 | Slice | Título | Estado | Foco Principal |
 | :--- | :--- | :--- | :--- |
 | **S-01** | *Walking Skeleton*, Audio Nativo y Prueba Discord IPC | `Completado` | `flutter doctor`, proyecto base, `media_kit` + `audio_service`, pipe Discord en Windows y CI base |
-| **S-02** | Motor de Biblioteca, Parsers y *SkinResolver* (TDD) | `Pendiente` | Escáner local, `TPOS` inconsistente, portadas HD vs `APIC`, `.lrc`, `.rtf` y *matching* de skins |
+| **S-02** | Motor de Biblioteca, Parsers y *SkinResolver* (TDD) | `Completado` | Escáner local, `TPOS` inconsistente, portadas HD vs `APIC`, `.lrc`, `.rtf` y *matching* de skins |
 | **S-03** | Cola Editable, *Gapless*, Persistencia y *Deadwax Core* UI | `Pendiente` | Estantería base, reproductor funcional, *Up Next*, letras `.lrc`, *Liner Notes* y *System Tray* Windows |
 | **S-04** | *Theme Engine* + Skins `nostalgia, ULTRA` y `Unreleased, MISC.` | `Pendiente` | Los 2 primeros skins artesanales probados con biblioteca local real en Windows y Android |
 | **S-05** | Skin `Endless`, Overrides Manuales y Discord RPC Completo | `Pendiente` | Tercer skin (`Endless`), selector manual de skin y portadas Discord (local map + Cover Art Archive) |

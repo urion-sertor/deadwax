@@ -1,96 +1,9 @@
 import 'dart:convert';
 
-/// Supported audio file extensions for Deadwax V1 playback.
-const Set<String> supportedAudioExtensions = <String>{
-  'mp3',
-  'flac',
-  'wav',
-  'm4a',
-  'aac',
-  'ogg',
-  'opus',
-  'alac',
-};
+import '../metadata/metadata_normalizer.dart';
 
-/// Returns the lowercase extension without a leading dot, or `null` if absent.
-String? extractLowercaseExtension(String filePath) {
-  final String fileName = extractFileName(filePath);
-  final int dotIndex = fileName.lastIndexOf('.');
-  if (dotIndex <= 0 || dotIndex == fileName.length - 1) {
-    return null;
-  }
-  return fileName.substring(dotIndex + 1).toLowerCase();
-}
-
-/// Returns `true` when [filePath] has a supported V1 audio file extension.
-bool isSupportedAudioPath(String filePath) {
-  final String? ext = extractLowercaseExtension(filePath);
-  return ext != null && supportedAudioExtensions.contains(ext);
-}
-
-/// Extracts the final path segment for both Windows (`\`) and POSIX (`/`) paths.
-String extractFileName(String filePath) {
-  final String trimmed = filePath.trim();
-  if (trimmed.isEmpty) {
-    return '';
-  }
-  final int slashIndex = trimmed.lastIndexOf('/');
-  final int backslashIndex = trimmed.lastIndexOf(r'\');
-  final int splitIndex = slashIndex > backslashIndex
-      ? slashIndex
-      : backslashIndex;
-  if (splitIndex < 0) {
-    return trimmed;
-  }
-  return trimmed.substring(splitIndex + 1);
-}
-
-/// Derives a readable track title from a raw audio filename when tags are absent.
-String deriveTitleFromFilePath(String filePath) {
-  final String fileName = extractFileName(filePath);
-  if (fileName.isEmpty) {
-    return 'Untitled Track';
-  }
-
-  final int dotIndex = fileName.lastIndexOf('.');
-  String stem = dotIndex > 0 ? fileName.substring(0, dotIndex) : fileName;
-
-  // Strip common dirty download/ripper prefixes such as `tagmp3_`.
-  stem = stem.replaceFirst(RegExp(r'^tagmp3[_\-\s]*', caseSensitive: false), '');
-
-  // Strip leading disc-track or track numbering (`1-01 `, `01-`, `01. `, `01 `).
-  stem = stem.replaceFirst(RegExp(r'^\d{1,2}[-.]\d{1,3}[\s._-]+'), '');
-  stem = stem.replaceFirst(RegExp(r'^\d{1,3}[\s._-]+'), '');
-
-  // Normalize underscores/hyphens used as word separators in slugified names.
-  final bool hasSpaces = stem.contains(' ');
-  if (!hasSpaces && (stem.contains('-') || stem.contains('_'))) {
-    stem = stem.replaceAll(RegExp(r'[-_]+'), ' ');
-  } else {
-    stem = stem.replaceAll('_', "'");
-  }
-
-  stem = stem.replaceAll(RegExp(r'\s+'), ' ').trim();
-  if (stem.isEmpty) {
-    return fileName;
-  }
-
-  // Title-case only if the entire derived stem is lowercase.
-  final bool isAllLower = stem == stem.toLowerCase();
-  if (!isAllLower) {
-    return stem;
-  }
-
-  return stem
-      .split(' ')
-      .map((String word) {
-        if (word.isEmpty) {
-          return word;
-        }
-        return word[0].toUpperCase() + word.substring(1);
-      })
-      .join(' ');
-}
+/// Alias matching SPEC.md domain terminology while keeping S-01 compatibility.
+typedef Track = AudioTrack;
 
 /// Immutable representation of a local audio track in Deadwax.
 final class AudioTrack {
@@ -100,8 +13,22 @@ final class AudioTrack {
     required this.title,
     required this.artist,
     required this.album,
+    this.albumArtist,
+    this.discNumber,
+    this.totalDiscs,
+    this.trackNumber,
+    this.totalTracks,
+    this.year,
+    this.genre,
     this.durationMs,
     this.formatLabel,
+    this.bitrateKbps,
+    this.sampleRateHz,
+    this.fileSizeBytes,
+    this.modifiedAtMs,
+    this.artworkPath,
+    this.lyricsPath,
+    this.isAvailable = true,
   });
 
   /// Creates an [AudioTrack] directly from a local file path for quick playback.
@@ -109,20 +36,32 @@ final class AudioTrack {
     String filePath, {
     String? title,
     String? artist,
+    String? albumArtist,
     String? album,
+    int? discNumber,
+    int? totalDiscs,
+    int? trackNumber,
+    int? totalTracks,
+    int? year,
+    String? genre,
     int? durationMs,
+    int? bitrateKbps,
+    int? sampleRateHz,
+    int? fileSizeBytes,
+    int? modifiedAtMs,
+    String? artworkPath,
+    String? lyricsPath,
+    bool isAvailable = true,
   }) {
     final String normalizedPath = filePath.trim();
+    final ParsedFileNameHints hints = parseFileNameHints(normalizedPath);
     final String resolvedTitle =
-        (title != null && title.trim().isNotEmpty)
-            ? title.trim()
-            : deriveTitleFromFilePath(normalizedPath);
-    final String resolvedArtist =
-        (artist != null && artist.trim().isNotEmpty) ? artist.trim() : '';
+        normalizeOptionalText(title) ?? hints.title;
+    final String resolvedArtist = normalizeOptionalText(artist) ?? '';
+    final String? resolvedAlbumArtist = normalizeOptionalText(albumArtist);
     final String resolvedAlbum =
-        (album != null && album.trim().isNotEmpty)
-            ? album.trim()
-            : (_deriveParentFolderName(normalizedPath) ?? '');
+        normalizeOptionalText(album) ??
+        (deriveAlbumNameFromFilePath(normalizedPath) ?? '');
     final String? ext = extractLowercaseExtension(normalizedPath);
 
     return AudioTrack(
@@ -131,8 +70,50 @@ final class AudioTrack {
       title: resolvedTitle,
       artist: resolvedArtist,
       album: resolvedAlbum,
+      albumArtist: resolvedAlbumArtist,
+      discNumber: discNumber ?? hints.discNumber,
+      totalDiscs: totalDiscs,
+      trackNumber: trackNumber ?? hints.trackNumber,
+      totalTracks: totalTracks,
+      year: year,
+      genre: normalizeGenre(genre),
       durationMs: durationMs,
       formatLabel: ext?.toUpperCase(),
+      bitrateKbps: bitrateKbps,
+      sampleRateHz: sampleRateHz,
+      fileSizeBytes: fileSizeBytes,
+      modifiedAtMs: modifiedAtMs,
+      artworkPath: normalizeOptionalText(artworkPath),
+      lyricsPath: normalizeOptionalText(lyricsPath),
+      isAvailable: isAvailable,
+    );
+  }
+
+  /// Deserializes an [AudioTrack] from the local JSON library index cache.
+  factory AudioTrack.fromJson(Map<String, Object?> json) {
+    final String filePath = (json['filePath'] as String?) ?? '';
+    return AudioTrack(
+      id: (json['id'] as String?) ?? filePath,
+      filePath: filePath,
+      title: (json['title'] as String?) ?? deriveTitleFromFilePath(filePath),
+      artist: (json['artist'] as String?) ?? '',
+      album: (json['album'] as String?) ?? '',
+      albumArtist: json['albumArtist'] as String?,
+      discNumber: (json['discNumber'] as num?)?.toInt(),
+      totalDiscs: (json['totalDiscs'] as num?)?.toInt(),
+      trackNumber: (json['trackNumber'] as num?)?.toInt(),
+      totalTracks: (json['totalTracks'] as num?)?.toInt(),
+      year: (json['year'] as num?)?.toInt(),
+      genre: json['genre'] as String?,
+      durationMs: (json['durationMs'] as num?)?.toInt(),
+      formatLabel: json['formatLabel'] as String?,
+      bitrateKbps: (json['bitrateKbps'] as num?)?.toInt(),
+      sampleRateHz: (json['sampleRateHz'] as num?)?.toInt(),
+      fileSizeBytes: (json['fileSizeBytes'] as num?)?.toInt(),
+      modifiedAtMs: (json['modifiedAtMs'] as num?)?.toInt(),
+      artworkPath: json['artworkPath'] as String?,
+      lyricsPath: json['lyricsPath'] as String?,
+      isAvailable: (json['isAvailable'] as bool?) ?? true,
     );
   }
 
@@ -141,8 +122,29 @@ final class AudioTrack {
   final String title;
   final String artist;
   final String album;
+  final String? albumArtist;
+  final int? discNumber;
+  final int? totalDiscs;
+  final int? trackNumber;
+  final int? totalTracks;
+  final int? year;
+  final String? genre;
   final int? durationMs;
   final String? formatLabel;
+  final int? bitrateKbps;
+  final int? sampleRateHz;
+  final int? fileSizeBytes;
+  final int? modifiedAtMs;
+  final String? artworkPath;
+  final String? lyricsPath;
+  final bool isAvailable;
+
+  /// Effective artist name for album-level grouping (`albumArtist` -> `artist`).
+  String get effectiveAlbumArtist =>
+      normalizeOptionalText(albumArtist) ?? normalizeOptionalText(artist) ?? '';
+
+  /// Lowercase filename helper used for deterministic sorting.
+  String get fileName => extractFileName(filePath);
 
   AudioTrack copyWith({
     String? id,
@@ -150,8 +152,31 @@ final class AudioTrack {
     String? title,
     String? artist,
     String? album,
+    String? albumArtist,
+    bool clearAlbumArtist = false,
+    int? discNumber,
+    bool clearDiscNumber = false,
+    int? totalDiscs,
+    bool clearTotalDiscs = false,
+    int? trackNumber,
+    bool clearTrackNumber = false,
+    int? totalTracks,
+    bool clearTotalTracks = false,
+    int? year,
+    bool clearYear = false,
+    String? genre,
+    bool clearGenre = false,
     int? durationMs,
     String? formatLabel,
+    int? bitrateKbps,
+    int? sampleRateHz,
+    int? fileSizeBytes,
+    int? modifiedAtMs,
+    String? artworkPath,
+    bool clearArtworkPath = false,
+    String? lyricsPath,
+    bool clearLyricsPath = false,
+    bool? isAvailable,
   }) {
     return AudioTrack(
       id: id ?? this.id,
@@ -159,15 +184,29 @@ final class AudioTrack {
       title: title ?? this.title,
       artist: artist ?? this.artist,
       album: album ?? this.album,
+      albumArtist: clearAlbumArtist ? null : (albumArtist ?? this.albumArtist),
+      discNumber: clearDiscNumber ? null : (discNumber ?? this.discNumber),
+      totalDiscs: clearTotalDiscs ? null : (totalDiscs ?? this.totalDiscs),
+      trackNumber: clearTrackNumber ? null : (trackNumber ?? this.trackNumber),
+      totalTracks: clearTotalTracks ? null : (totalTracks ?? this.totalTracks),
+      year: clearYear ? null : (year ?? this.year),
+      genre: clearGenre ? null : (genre ?? this.genre),
       durationMs: durationMs ?? this.durationMs,
       formatLabel: formatLabel ?? this.formatLabel,
+      bitrateKbps: bitrateKbps ?? this.bitrateKbps,
+      sampleRateHz: sampleRateHz ?? this.sampleRateHz,
+      fileSizeBytes: fileSizeBytes ?? this.fileSizeBytes,
+      modifiedAtMs: modifiedAtMs ?? this.modifiedAtMs,
+      artworkPath: clearArtworkPath ? null : (artworkPath ?? this.artworkPath),
+      lyricsPath: clearLyricsPath ? null : (lyricsPath ?? this.lyricsPath),
+      isAvailable: isAvailable ?? this.isAvailable,
     );
   }
 
-  /// Returns a copy enriched with embedded audio tags (e.g. from libmpv).
+  /// Returns a copy enriched with embedded audio tags (e.g. from libmpv or binary parser).
   ///
   /// Empty or whitespace-only tags are normalized to `null` and never overwrite
-  /// existing values with blank strings or placeholders.
+  /// existing values with blank strings, `0`, `1970`, or `"Unknown Genre"`.
   AudioTrack applyRawMetadata(Map<String, String> rawTags) {
     if (rawTags.isEmpty) {
       return this;
@@ -176,23 +215,58 @@ final class AudioTrack {
     final Map<String, String> normalized = <String, String>{};
     for (final MapEntry<String, String> entry in rawTags.entries) {
       final String key = entry.key.trim().toLowerCase();
-      final String value = entry.value.trim();
-      if (key.isNotEmpty && value.isNotEmpty) {
+      final String? value = normalizeOptionalText(entry.value);
+      if (key.isNotEmpty && value != null) {
         normalized[key] = value;
       }
     }
 
-    final String? tagTitle = normalized['title'];
-    final String? tagArtist = normalized['artist'] ??
+    final String? tagTitle = normalized['title'] ?? normalized['tit2'];
+    final String? tagAlbumArtist =
         normalized['album_artist'] ??
         normalized['albumartist'] ??
+        normalized['tpe2'];
+    final String? tagArtist =
+        normalized['artist'] ??
+        normalized['tpe1'] ??
+        tagAlbumArtist ??
         normalized['performer'];
-    final String? tagAlbum = normalized['album'];
+    final String? tagAlbum = normalized['album'] ?? normalized['talb'];
+
+    final ParsedFraction trackFrac = parseFractionTag(
+      normalized['track'] ?? normalized['tracknumber'] ?? normalized['trck'],
+    );
+    final ParsedFraction discFrac = parseFractionTag(
+      normalized['disc'] ?? normalized['discnumber'] ?? normalized['tpos'],
+    );
+    final int? explicitTrackTotal = parseFractionTag(
+      normalized['tracktotal'] ?? normalized['totaltracks'],
+    ).index;
+    final int? explicitDiscTotal = parseFractionTag(
+      normalized['disctotal'] ?? normalized['totaldiscs'],
+    ).index;
+
+    final int? tagYear = normalizeYear(
+      normalized['date'] ??
+          normalized['year'] ??
+          normalized['tdrc'] ??
+          normalized['tyer'],
+    );
+    final String? tagGenre = normalizeGenre(
+      normalized['genre'] ?? normalized['tcon'],
+    );
 
     return copyWith(
       title: tagTitle ?? title,
       artist: tagArtist ?? artist,
       album: tagAlbum ?? album,
+      albumArtist: tagAlbumArtist ?? albumArtist,
+      discNumber: discFrac.index ?? discNumber,
+      totalDiscs: explicitDiscTotal ?? discFrac.total ?? totalDiscs,
+      trackNumber: trackFrac.index ?? trackNumber,
+      totalTracks: explicitTrackTotal ?? trackFrac.total ?? totalTracks,
+      year: tagYear ?? year,
+      genre: tagGenre ?? genre,
     );
   }
 
@@ -214,8 +288,8 @@ final class AudioTrack {
         if (key.isEmpty || rawValue == null) {
           continue;
         }
-        final String value = rawValue.toString().trim();
-        if (value.isNotEmpty) {
+        final String? value = normalizeOptionalText(rawValue.toString());
+        if (value != null) {
           tags[key] = value;
         }
       }
@@ -223,6 +297,32 @@ final class AudioTrack {
     } on FormatException {
       return const <String, String>{};
     }
+  }
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'id': id,
+      'filePath': filePath,
+      'title': title,
+      'artist': artist,
+      'album': album,
+      if (albumArtist != null) 'albumArtist': albumArtist,
+      if (discNumber != null) 'discNumber': discNumber,
+      if (totalDiscs != null) 'totalDiscs': totalDiscs,
+      if (trackNumber != null) 'trackNumber': trackNumber,
+      if (totalTracks != null) 'totalTracks': totalTracks,
+      if (year != null) 'year': year,
+      if (genre != null) 'genre': genre,
+      if (durationMs != null) 'durationMs': durationMs,
+      if (formatLabel != null) 'formatLabel': formatLabel,
+      if (bitrateKbps != null) 'bitrateKbps': bitrateKbps,
+      if (sampleRateHz != null) 'sampleRateHz': sampleRateHz,
+      if (fileSizeBytes != null) 'fileSizeBytes': fileSizeBytes,
+      if (modifiedAtMs != null) 'modifiedAtMs': modifiedAtMs,
+      if (artworkPath != null) 'artworkPath': artworkPath,
+      if (lyricsPath != null) 'lyricsPath': lyricsPath,
+      'isAvailable': isAvailable,
+    };
   }
 
   @override
@@ -236,34 +336,46 @@ final class AudioTrack {
         other.title == title &&
         other.artist == artist &&
         other.album == album &&
+        other.albumArtist == albumArtist &&
+        other.discNumber == discNumber &&
+        other.totalDiscs == totalDiscs &&
+        other.trackNumber == trackNumber &&
+        other.totalTracks == totalTracks &&
+        other.year == year &&
+        other.genre == genre &&
         other.durationMs == durationMs &&
-        other.formatLabel == formatLabel;
+        other.formatLabel == formatLabel &&
+        other.bitrateKbps == bitrateKbps &&
+        other.sampleRateHz == sampleRateHz &&
+        other.fileSizeBytes == fileSizeBytes &&
+        other.modifiedAtMs == modifiedAtMs &&
+        other.artworkPath == artworkPath &&
+        other.lyricsPath == lyricsPath &&
+        other.isAvailable == isAvailable;
   }
 
   @override
-  int get hashCode => Object.hash(
-        id,
-        filePath,
-        title,
-        artist,
-        album,
-        durationMs,
-        formatLabel,
-      );
-
-  static String? _deriveParentFolderName(String filePath) {
-    final String normalized = filePath.replaceAll(r'\', '/');
-    final List<String> segments = normalized
-        .split('/')
-        .where((String segment) => segment.isNotEmpty)
-        .toList();
-    if (segments.length < 2) {
-      return null;
-    }
-    final String parent = segments[segments.length - 2].trim();
-    if (parent.isEmpty || parent.endsWith(':')) {
-      return null;
-    }
-    return parent;
-  }
+  int get hashCode => Object.hashAll(<Object?>[
+    id,
+    filePath,
+    title,
+    artist,
+    album,
+    albumArtist,
+    discNumber,
+    totalDiscs,
+    trackNumber,
+    totalTracks,
+    year,
+    genre,
+    durationMs,
+    formatLabel,
+    bitrateKbps,
+    sampleRateHz,
+    fileSizeBytes,
+    modifiedAtMs,
+    artworkPath,
+    lyricsPath,
+    isAvailable,
+  ]);
 }
