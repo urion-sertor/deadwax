@@ -67,31 +67,52 @@ void main() {
     });
   });
 
-  group('PlaybackQueueController — Up Next editing, reorder, remove', () {
-    test('supports playNext, addToQueue, reorder, and removeAt while tracking active entry', () {
+  group('PlaybackQueueController — Spotify-style Next in Queue & Next from Album', () {
+    test('addToQueue queues tracks FIFO ahead of remaining album context, clearUserQueue preserves album, and reorder/remove track active entry', () {
       final PlaybackQueueController controller = PlaybackQueueController();
-      controller.setQueue(<AudioTrack>[_track(1), _track(2)]);
+      controller.setQueue(
+        <AudioTrack>[_track(1), _track(2), _track(3)],
+        contextTitle: 'nostalgia, ULTRA',
+      );
 
+      // Spotify behavior: addToQueue inserts ahead of remaining album tracks in FIFO order.
+      controller.addToQueue(_track(99));
+      controller.addToQueue(_track(100));
+
+      expect(controller.state.contextTitle, equals('nostalgia, ULTRA'));
+      expect(
+        controller.state.userQueueEntries.map((QueueEntry e) => e.track.id).toList(),
+        equals(<String>['track-99', 'track-100']),
+      );
+      expect(
+        controller.state.nextFromContextEntries
+            .map((QueueEntry e) => e.track.id)
+            .toList(),
+        equals(<String>['track-2', 'track-3']),
+      );
+      expect(
+        controller.state.tracks.map((AudioTrack t) => t.id).toList(),
+        equals(<String>['track-1', 'track-99', 'track-100', 'track-2', 'track-3']),
+      );
+
+      // clearUserQueue removes ONLY manually queued tracks, preserving the album context.
+      controller.clearUserQueue();
+      expect(controller.state.userQueueEntries, isEmpty);
+      expect(
+        controller.state.nextFromContextEntries
+            .map((QueueEntry e) => e.track.id)
+            .toList(),
+        equals(<String>['track-2', 'track-3']),
+      );
+
+      // Re-add one track via playNext + addToQueue and verify reorder & remove.
       controller.playNext(_track(99));
       controller.addToQueue(_track(100));
 
-      expect(
-        controller.state.tracks.map((AudioTrack t) => t.id).toList(),
-        equals(<String>['track-1', 'track-99', 'track-2', 'track-100']),
-      );
-      expect(
-        controller.state.upNextEntries.map((QueueEntry e) => e.track.id).toList(),
-        equals(<String>['track-99', 'track-2', 'track-100']),
-      );
-
-      // Move active track-1 from index 0 to index 2 -> currentIndex follows it!
+      // Move active track-1 from index 0 to index 2 -> currentIndex follows it.
       controller.reorder(0, 2);
       expect(controller.state.currentIndex, equals(2));
       expect(controller.state.currentTrack?.id, equals('track-1'));
-      expect(
-        controller.state.tracks.map((AudioTrack t) => t.id).toList(),
-        equals(<String>['track-99', 'track-2', 'track-1', 'track-100']),
-      );
 
       // Remove an earlier entry -> currentIndex decrements cleanly.
       final QueueNavigationResult removedBefore = controller.removeAt(0);
@@ -99,10 +120,41 @@ void main() {
       expect(controller.state.currentIndex, equals(1));
       expect(controller.state.currentTrack?.id, equals('track-1'));
 
-      // Remove the active entry -> automatically advances to track-100.
+      // Remove the active entry -> automatically advances to track-2.
       final QueueNavigationResult removedCurrent = controller.removeAt(1);
       expect(removedCurrent.action, equals(QueueAction.playTrack));
-      expect(removedCurrent.track?.id, equals('track-100'));
+      expect(removedCurrent.track?.id, equals('track-2'));
+    });
+
+    test('preserves manual Next in Queue ahead of shuffled album when toggling shuffle', () {
+      final PlaybackQueueController controller = PlaybackQueueController(
+        random: Random(7),
+      );
+      controller.setQueue(
+        <AudioTrack>[_track(1), _track(2), _track(3), _track(4)],
+      );
+      controller.addToQueue(_track(99));
+
+      controller.setShuffle(true);
+      expect(controller.state.currentTrack?.id, equals('track-1'));
+      expect(
+        controller.state.userQueueEntries.map((QueueEntry e) => e.track.id).toList(),
+        equals(<String>['track-99']),
+      );
+      expect(controller.state.nextFromContextEntries.length, equals(3));
+
+      controller.setShuffle(false);
+      expect(controller.state.currentTrack?.id, equals('track-1'));
+      expect(
+        controller.state.userQueueEntries.map((QueueEntry e) => e.track.id).toList(),
+        equals(<String>['track-99']),
+      );
+      expect(
+        controller.state.nextFromContextEntries
+            .map((QueueEntry e) => e.track.id)
+            .toList(),
+        equals(<String>['track-2', 'track-3', 'track-4']),
+      );
     });
   });
 
@@ -186,7 +238,7 @@ void main() {
       expect(controller.state.entries[1].track.isAvailable, isTrue);
     });
 
-    test('serializes and restores queue state cleanly via JSON', () {
+    test('serializes and restores queue state cleanly via JSON without queueId collisions', () {
       final PlaybackQueueController controller = PlaybackQueueController();
       controller.setQueue(<AudioTrack>[_track(1), _track(2)], startIndex: 1);
       controller.setRepeatMode(RepeatMode.all);
@@ -194,10 +246,39 @@ void main() {
       final Map<String, Object?> json = controller.state.toJson();
       final PlaybackQueueState restored = PlaybackQueueState.fromJson(json);
 
+      expect(restored, equals(controller.state));
       expect(restored.length, equals(2));
       expect(restored.currentIndex, equals(1));
       expect(restored.currentTrack?.id, equals('track-2'));
       expect(restored.repeatMode, equals(RepeatMode.all));
+
+      // Restoring into a fresh controller must allocate fresh non-colliding IDs!
+      final PlaybackQueueController rehydrated = PlaybackQueueController(
+        initialState: restored,
+      );
+      rehydrated.addToQueue(_track(3));
+      final Set<String> uniqueQueueIds = rehydrated.state.entries
+          .map((QueueEntry e) => e.queueId)
+          .toSet();
+      expect(uniqueQueueIds.length, equals(3));
+    });
+
+    test('clearUpNext removes upcoming entries without interrupting current track, and syncNaturalAdvanceToIndex updates index seamlessly', () {
+      final PlaybackQueueController controller = PlaybackQueueController();
+      controller.setQueue(
+        <AudioTrack>[_track(1), _track(2), _track(3), _track(4)],
+      );
+
+      controller.syncNaturalAdvanceToIndex(1);
+      expect(controller.state.currentIndex, equals(1));
+      expect(controller.state.currentTrack?.id, equals('track-2'));
+      expect(controller.state.upNextEntries.length, equals(2));
+
+      controller.clearUpNext();
+      expect(controller.state.currentIndex, equals(1));
+      expect(controller.state.currentTrack?.id, equals('track-2'));
+      expect(controller.state.upNextEntries, isEmpty);
+      expect(controller.state.length, equals(2));
     });
   });
 }

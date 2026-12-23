@@ -10,10 +10,10 @@
 | :--- | :--- | :--- | :--- |
 | **S-01** | *Walking Skeleton*, Audio Nativo y Prueba Discord IPC | `Completado` | `flutter doctor`, proyecto base, `media_kit` + `audio_service`, pipe Discord en Windows y CI base |
 | **S-02** | Motor de Biblioteca, Parsers y *SkinResolver* (TDD) | `Completado` | Escáner local, `TPOS` inconsistente, portadas HD vs `APIC`, `.lrc`, `.rtf` y *matching* de skins |
-| **S-03** | Cola Editable, *Gapless*, Persistencia y *Deadwax Core* UI | `Pendiente` | Estantería base, reproductor funcional, *Up Next*, letras `.lrc`, *Liner Notes* y *System Tray* Windows |
+| **S-03** | Cola Editable, *Gapless*, Persistencia y *Deadwax Core* UI | `Completado` | Colección personalizable, reproductor *gapless*, *Up Next*, `.lrc`, *Liner Notes* y *System Tray* Win32 |
 | **S-04** | *Theme Engine* + Skins `nostalgia, ULTRA` y `Unreleased, MISC.` | `Pendiente` | Los 2 primeros skins artesanales probados con biblioteca local real en Windows y Android |
 | **S-05** | Skin `Endless`, Overrides Manuales y Discord RPC Completo | `Pendiente` | Tercer skin (`Endless`), selector manual de skin y portadas Discord (local map + Cover Art Archive) |
-| **S-06** | Pulido Dual (Windows + Android), Rendimiento y Packaging | `Pendiente` | Pruebas en Android real (lockscreen/BT), consumo RAM/CPU en Windows, CI básica y `README.md` |
+| **S-06** | Pulido Dual (Windows + Android), Branding y Packaging | `Pendiente` | Logo propio (Win/Android), barra de título integrada en Windows, pruebas Android real (lockscreen/BT), RAM/CPU y `README.md` |
 
 ---
 
@@ -61,16 +61,18 @@ flowchart LR
 ### S-03 — Cola Editable, *Gapless*, Persistencia y *Deadwax Core* UI
 - **Valor entregable:** Reproductor completo y usable a diario en Windows y Android bajo la estética base elegida en `DESIGN.md`.
 - **Alcance:**
-  - Onboarding de selección de carpeta local + estantería de álbumes (*Archival Museum*, modo **Obsidiana** + toggle **Papel Algodón**) + selector de idioma **`ES / EN`** + vista de detalle de álbum (con separación `Disc 1 / Disc 2` cuando aplique).
-  - Reproducción *gapless*, cola editable (*Play Next*, *Add to Queue*, reordenar, borrar), *shuffle/repeat*, persistencia de sesión.
-  - Panel/drawer de **Letras `.lrc`** sincronizadas y **Libreto (*Liner Notes*)** mostrando el texto limpio del `.rtf`/`.txt`.
-  - Controles de teclado multimedia + **System Tray** en Windows; notificación y *lockscreen* pulidos en Android.
+  - Onboarding de selección de carpeta local + vista de colección (*Archival Museum*, modo **Obsidiana** + toggle **Papel Algodón**, nombre personalizable `COLECCIÓN / ARCHIVO / BIBLIOTECA / personalizado` en `ES` y `SHELF` por defecto en `EN`) + selector de idioma **`ES / EN`** + vista de detalle de álbum (con separación `Disc 1 / Disc 2` cuando aplique).
+  - Interacción dual pulida: en Windows cursor `click`, sin *tooltips* redundantes, doble clic + clic derecho en filas de canciones y 1 clic en álbumes; en Android 1 toque y *seek* exacto sin caché de disco en `libmpv`.
+  - Reproducción *gapless*, cola editable estilo Spotify (*Sonando ahora*, *Siguiente en la cola* por delante del álbum con vaciado independiente, *Siguiente desde*, reordenar y quitar), *shuffle/repeat*, persistencia de sesión.
+  - Panel/drawer de **Letras `.lrc`** sincronizadas y **Libreto (*Liner Notes*)** mostrando el texto limpio del `.rtf`/`.txt` (incluyendo carpetas anidadas y permiso `MANAGE_EXTERNAL_STORAGE` con re-escaneo automático en Android).
+  - Controles de teclado multimedia + **System Tray** Win32 nativo en Windows (cerrar con `X` minimiza a bandeja por defecto); notificación y *lockscreen* pulidos con carátula en Android.
 - **Gate:** Reproducción real de principio a fin en Windows (con bandeja del sistema) y Android (pantalla bloqueada) usando biblioteca local real sin fugas en Git.
 
 ### S-04 — *Theme Engine* + Skins `nostalgia, ULTRA` y `Unreleased, MISC.`
 - **Valor entregable:** Motor de temas extensible en `lib/ui/themes/` y los 2 primeros skins artesanales completos en escritorio y móvil.
 - **Alcance:**
-  - Contrato `AlbumSkin` (tokens de color/tipografía/textura + widget protagonista de *Now Playing*).
+  - Contrato `AlbumSkin` (tokens de color/tipografía/textura + widget protagonista de *Now Playing*) y entrada `Skins` en la navegación.
+  - **Refinación tipográfica consensuada:** antes de cerrar cada skin, validar con el usuario la tipografía real o fiel a la carátula/diseño físico de cada disco.
   - Implementación fiel a `DESIGN.md` del skin **`nostalgia, ULTRA`** (incluyendo acceso integrado a *the thank yous*).
   - Implementación fiel a `DESIGN.md` del skin **`Unreleased, MISC.`** (con navegación limpia de Doble Disco).
 - **Gate:** Revisión visual en Windows y Android comprobando legibilidad, contraste, transiciones sin tirones y cero desbordes con títulos largos (`Hero (feat. Mick Jones, Paul Simonon & Diplo)`).
@@ -78,15 +80,27 @@ flowchart LR
 ### S-05 — Skin `Endless`, Overrides Manuales y Discord RPC Completo
 - **Valor entregable:** Tercer skin artesanal listo (probado con álbum de prueba / override manual), selector de skin por álbum y Discord RPC completo con portadas.
 - **Alcance:**
-  - Implementación del skin **`Endless`** conforme a `DESIGN.md`.
+  - Implementación del skin **`Endless`** conforme a `DESIGN.md` (consensuando previamente su tipografía fiel al disco).
   - UI para asignar manualmente un skin a cualquier álbum (permite previsualizar y usar `Endless` incluso antes de conseguir el álbum).
-  - Integración completa de Discord RPC: mapa local de portadas + lookup opt-in en MusicBrainz/Cover Art Archive con caché local + fallback a `deadwax_vinyl` + toggle en ajustes.
+  - Integración completa de Discord RPC: mapa local de portadas (`discord_covers.json` / UI) + lookup opt-in en MusicBrainz/Cover Art Archive con caché local + fallback a `deadwax_vinyl` + toggle en ajustes.
 - **Gate:** Tests TDD del constructor de payloads y resolución de portadas Discord; verificación real en cliente Discord de Windows con portada visible y cierre/reapertura de Discord sin fallos.
 
-### S-06 — Pulido Dual, Rendimiento y Packaging de Caso de Estudio
-- **Valor entregable:** App estable para uso diario en escritorio y móvil + documentación técnica lista como caso de estudio.
+### S-06 — Pulido Dual, Branding, Rendimiento y Packaging de Caso de Estudio
+- **Valor entregable:** App estable para uso diario en escritorio y móvil con identidad de marca propia (logo + ventana integrada en Windows) y documentación técnica lista como caso de estudio.
 - **Alcance:**
+  - **Logo e iconos oficiales de Deadwax:** diseño y generación del icono de app para Windows (`.ico` en `windows/runner/resources/app_icon.ico`, barra de tareas y System Tray) e iconos adaptativos para Android (`mipmap-*` / foreground + background).
+  - **Barra de título integrada sin bordes en Windows Desktop:** sustituir la cabecera nativa de Windows por una cabecera integrada en la propia UI de Deadwax con zona de arrastre de ventana, doble clic para maximizar/restaurar y controles propios de minimizar, maximizar/restaurar y cerrar (respetando la preferencia de minimizar a bandeja).
   - Revisión de consumo de RAM/CPU en Windows en reposo y reproduciendo; prueba en Android real con auriculares Bluetooth.
   - Ajuste fino visual (espaciados, estados vacíos/error, animaciones respetando fluidez).
   - Validación de GitHub Actions CI y `README.md` técnico con diagrama de arquitectura (sin ningún asset con copyright).
 - **Gate:** `flutter analyze`, `flutter test`, build Release Windows y APK Release Android en verde; `git status` y auditoría de historial confirmando cero archivos de audio o portadas privadas.
+
+---
+
+## 4. Backlog V2 (Post-V1 · Decisiones registradas)
+
+Elementos acordados explícitamente para sesiones futuras tras cerrar V1 (`S-06`):
+- **Letras sincronizadas abiertas + Créditos, *featurings* y anotaciones por canción:** integración opt-in de **LRCLIB** (letras `.lrc` abiertas) y **API de Genius** (y/o notas locales por pista) para mostrar *featurings* estructurados, créditos y anotaciones independientes por canción, diferenciándolas de las notas globales del álbum (*Liner Notes*).
+- **Almacenamiento Android vía SAF puro (`content://` tree URI):** alternativa opcional a `MANAGE_EXTERNAL_STORAGE` si Deadwax se distribuye en Google Play Store.
+- **Mini-reproductor flotante compacto** en Windows.
+- **Audio avanzado:** ecualizador paramétrico, ReplayGain DSP y soporte opcional de vídeo.

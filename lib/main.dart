@@ -4,75 +4,138 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:path/path.dart' as p;
 
 import 'core/core.dart';
 import 'services/services.dart';
-import 'ui/screens/walking_skeleton_screen.dart';
-import 'ui/theme/deadwax_tokens.dart';
+import 'ui/screens/deadwax_shell_screen.dart';
+import 'ui/widgets/smooth_scroll_area.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
 
+  final AndroidStorageService androidStorage = AndroidStorageService();
+  final String? androidFilesDir = await androidStorage
+      .getAppFilesDirectoryPath();
+  final Directory appDataDir = resolveDeadwaxAppDataDirectory(
+    platformFilesDir: androidFilesDir,
+  );
+
+  final SettingsStorageService settingsStorage = SettingsStorageService(
+    storageDirectory: appDataDir,
+  );
+  final LibraryIndexStore indexStore = LibraryIndexStore(
+    storageDirectory: Directory(p.join(appDataDir.path, 'library')),
+  );
+  final LibraryScannerService scannerService = LibraryScannerService(
+    indexStore: indexStore,
+  );
+
+  final (
+    AppSettings savedSettings,
+    LibrarySnapshot cachedLibrary,
+    PlaybackSessionSnapshot savedSession,
+    String? envDiscordAppId,
+  ) = await (
+    settingsStorage.loadSettings(),
+    scannerService.loadCachedLibrary(),
+    settingsStorage.loadSession(),
+    loadLocalDiscordAppId(),
+  ).wait;
+
+  final String? effectiveDiscordAppId =
+      savedSettings.discordAppId ?? envDiscordAppId;
+  final AppSettings hydratedSettings =
+      (savedSettings.discordAppId == null && effectiveDiscordAppId != null)
+      ? savedSettings.copyWith(discordAppId: effectiveDiscordAppId)
+      : savedSettings;
+
   final MediaKitAudioEngineService audioService =
       await MediaKitAudioEngineService.create();
-  final String? discordAppId = await loadLocalDiscordAppId();
+  await audioService.setVolume(hydratedSettings.effectiveVolume);
+
   final DiscordRpcService discordService = DiscordRpcService(
-    initialClientId: discordAppId,
+    initialClientId: effectiveDiscordAppId,
+    initialEnabled: hydratedSettings.discordRpcEnabled,
   );
   unawaited(discordService.start());
 
+  final PlaybackCoordinator coordinator = PlaybackCoordinator(
+    audioController: audioService,
+    discordController: discordService,
+    scannerService: scannerService,
+    storageService: settingsStorage,
+  );
+  await coordinator.restoreSession(savedSession);
+
+  final DesktopTrayService trayService = DesktopTrayService();
+
   final Locale platformLocale =
       WidgetsBinding.instance.platformDispatcher.locale;
-  final AppLocale initialLocale = platformLocale.languageCode.toLowerCase() == 'es'
+  final AppLocale systemLocale =
+      platformLocale.languageCode.toLowerCase() == 'es'
       ? AppLocale.es
       : AppLocale.en;
 
   runApp(
     DeadwaxApp(
+      coordinator: coordinator,
       audioController: audioService,
       discordController: discordService,
+      scannerService: scannerService,
+      storageService: settingsStorage,
+      trayService: trayService,
+      androidStorageService: androidStorage,
+      initialSettings: hydratedSettings,
+      initialLibrary: cachedLibrary,
+      systemLocale: systemLocale,
       isDesktopPlatform: Platform.isWindows,
-      platformSummary: Platform.isAndroid
-          ? 'ANDROID · AUDIO_SERVICE'
-          : 'WINDOWS · LIBMPV',
-      initialLocale: initialLocale,
-      initialDiscordClientId: discordAppId,
-      onPickAudioFile: _pickLocalAudioFile,
+      onPickMusicDirectory: _pickLocalMusicDirectory,
     ),
   );
 }
 
-Future<String?> _pickLocalAudioFile() async {
-  final PlatformFile? picked = await FilePicker.pickFile(
+Future<String?> _pickLocalMusicDirectory() async {
+  final Uri? pickedUri = await FilePicker.pickDirectory(
     dialogTitle: 'Deadwax',
-    type: Platform.isAndroid ? FileType.audio : FileType.custom,
-    allowedExtensions:
-        Platform.isAndroid ? null : supportedAudioExtensions.toList(),
   );
-  return picked?.path;
+  if (pickedUri == null) {
+    return null;
+  }
+  return resolvePickedDirectoryPath(pickedUri.toString());
 }
 
 /// Root Flutter application widget for Deadwax.
 class DeadwaxApp extends StatefulWidget {
   const DeadwaxApp({
+    required this.coordinator,
     required this.audioController,
     required this.discordController,
+    required this.scannerService,
+    required this.storageService,
+    required this.trayService,
+    required this.androidStorageService,
+    required this.initialSettings,
+    required this.initialLibrary,
+    required this.systemLocale,
     required this.isDesktopPlatform,
-    required this.platformSummary,
-    required this.initialLocale,
-    required this.onPickAudioFile,
-    this.initialDiscordClientId,
+    required this.onPickMusicDirectory,
     super.key,
   });
 
+  final PlaybackCoordinator coordinator;
   final AudioEngineController audioController;
   final DiscordRpcController discordController;
+  final LibraryScannerService scannerService;
+  final SettingsStorageService storageService;
+  final DesktopTrayService trayService;
+  final AndroidStorageService androidStorageService;
+  final AppSettings initialSettings;
+  final LibrarySnapshot initialLibrary;
+  final AppLocale systemLocale;
   final bool isDesktopPlatform;
-  final String platformSummary;
-  final AppLocale initialLocale;
-  final Future<String?> Function() onPickAudioFile;
-  final String? initialDiscordClientId;
+  final Future<String?> Function() onPickMusicDirectory;
 
   @override
   State<DeadwaxApp> createState() => _DeadwaxAppState();
@@ -81,6 +144,9 @@ class DeadwaxApp extends StatefulWidget {
 class _DeadwaxAppState extends State<DeadwaxApp> {
   @override
   void dispose() {
+    unawaited(widget.coordinator.dispose());
+    unawaited(widget.trayService.dispose());
+    unawaited(widget.scannerService.dispose());
     unawaited(widget.discordController.dispose());
     unawaited(widget.audioController.dispose());
     super.dispose();
@@ -88,30 +154,22 @@ class _DeadwaxAppState extends State<DeadwaxApp> {
 
   @override
   Widget build(BuildContext context) {
-    const DeadwaxTokens tokens = DeadwaxTokens.obsidian;
     return MaterialApp(
       title: 'Deadwax',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: tokens.bgCanvas,
-        colorScheme: ColorScheme.dark(
-          surface: tokens.bgSurface,
-          primary: tokens.accentPrimary,
-          onPrimary: tokens.accentInverse,
-          secondary: tokens.inkSecondary,
-          error: tokens.stateError,
-        ),
-        useMaterial3: true,
-      ),
-      home: WalkingSkeletonScreen(
-        audioController: widget.audioController,
+      scrollBehavior: const DeadwaxScrollBehavior(),
+      home: DeadwaxShellScreen(
+        coordinator: widget.coordinator,
+        scannerService: widget.scannerService,
+        storageService: widget.storageService,
         discordController: widget.discordController,
+        trayService: widget.trayService,
+        androidStorageService: widget.androidStorageService,
+        initialSettings: widget.initialSettings,
+        initialLibrary: widget.initialLibrary,
+        systemLocale: widget.systemLocale,
         isDesktopPlatform: widget.isDesktopPlatform,
-        platformSummary: widget.platformSummary,
-        initialLocale: widget.initialLocale,
-        initialDiscordClientId: widget.initialDiscordClientId,
-        onPickAudioFile: widget.onPickAudioFile,
+        onPickMusicDirectory: widget.onPickMusicDirectory,
       ),
     );
   }

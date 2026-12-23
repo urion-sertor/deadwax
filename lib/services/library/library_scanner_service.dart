@@ -380,29 +380,88 @@ final class LibraryScannerService {
       ),
     );
 
-    final Set<String> relevantFolders = <String>{};
+    final Set<String> cleanRootKeys = cleanRoots
+        .map(
+          (String r) => normalizePathSeparators(r)
+              .replaceAll(RegExp(r'/+$'), '')
+              .toLowerCase(),
+        )
+        .toSet();
+
+    final Set<String> albumDirKeys = <String>{};
     for (final ScannedTrackInput input in scannedInputs) {
-      relevantFolders.add(
+      albumDirKeys.add(
         normalizePathSeparators(input.albumFolderPath).toLowerCase(),
       );
       final String parentDir = extractParentDirectoryPath(input.track.filePath);
       if (parentDir.isNotEmpty) {
-        relevantFolders.add(parentDir.toLowerCase());
+        albumDirKeys.add(parentDir.toLowerCase());
       }
     }
 
-    final Map<String, ScannedFolderExtras> folderExtras =
-        <String, ScannedFolderExtras>{};
+    final Map<String, Set<String>> targetDirsBySourceDir =
+        <String, Set<String>>{};
+    for (final String albumDir in albumDirKeys) {
+      targetDirsBySourceDir
+          .putIfAbsent(albumDir, () => <String>{})
+          .add(albumDir);
+
+      // Include single-album outer wrapper folder (e.g. `Album/Album/`) when
+      // strictly beneath the configured root folder.
+      final String outerParent = extractParentDirectoryPath(
+        albumDir,
+      ).toLowerCase();
+      if (outerParent.isNotEmpty && !cleanRootKeys.contains(outerParent)) {
+        final String outerName = SkinResolver.normalizeKey(
+          extractFileName(outerParent),
+        );
+        final String innerName = SkinResolver.normalizeKey(
+          extractFileName(albumDir),
+        );
+        final bool hasOtherAlbumSiblings = albumDirKeys.any(
+          (String other) =>
+              other != albumDir &&
+              extractParentDirectoryPath(other).toLowerCase() == outerParent,
+        );
+        if (outerName == innerName ||
+            (!hasOtherAlbumSiblings &&
+                (directories[outerParent]?.audioFiles.isEmpty ?? true))) {
+          targetDirsBySourceDir
+              .putIfAbsent(outerParent, () => <String>{})
+              .add(albumDir);
+        }
+      }
+
+      // Include non-audio child subfolders inside an album folder (`Booklet/`, `Scans/`).
+      final String prefix = '$albumDir/';
+      for (final MapEntry<String, _DiscoveredDirectoryContents> dirEntry
+          in directories.entries) {
+        if (dirEntry.key.startsWith(prefix) &&
+            dirEntry.value.audioFiles.isEmpty &&
+            !albumDirKeys.contains(dirEntry.key)) {
+          targetDirsBySourceDir
+              .putIfAbsent(dirEntry.key, () => <String>{})
+              .add(albumDir);
+        }
+      }
+    }
+
+    final Map<String, List<ArtworkCandidate>> artworksByTarget =
+        <String, List<ArtworkCandidate>>{};
+    final Map<String, List<LinerNote>> notesByTarget =
+        <String, List<LinerNote>>{};
 
     for (final MapEntry<String, _DiscoveredDirectoryContents> entry
         in directories.entries) {
       final String normDirKey = entry.key;
-      if (!relevantFolders.contains(normDirKey)) {
+      final Set<String>? targets = targetDirsBySourceDir[normDirKey];
+      if (targets == null || targets.isEmpty) {
         continue;
       }
 
       final _DiscoveredDirectoryContents contents = entry.value;
-      final Set<String> audioStems = audioStemsByDir[normDirKey] ?? const <String>{};
+      final Set<String> audioStems =
+          audioStemsByDir[normDirKey] ?? const <String>{};
 
       final List<ArtworkCandidate> folderArtworks = <ArtworkCandidate>[];
       for (final File imgFile in contents.imageFiles) {
@@ -427,12 +486,33 @@ final class LibraryScannerService {
       }
 
       if (folderArtworks.isNotEmpty || linerNotes.isNotEmpty) {
-        folderExtras[normDirKey] = ScannedFolderExtras(
-          folderPath: normDirKey,
-          folderArtworks: folderArtworks,
-          linerNotes: linerNotes,
-        );
+        for (final String targetKey in targets) {
+          if (folderArtworks.isNotEmpty) {
+            artworksByTarget
+                .putIfAbsent(targetKey, () => <ArtworkCandidate>[])
+                .addAll(folderArtworks);
+          }
+          if (linerNotes.isNotEmpty) {
+            notesByTarget
+                .putIfAbsent(targetKey, () => <LinerNote>[])
+                .addAll(linerNotes);
+          }
+        }
       }
+    }
+
+    final Map<String, ScannedFolderExtras> folderExtras =
+        <String, ScannedFolderExtras>{};
+    for (final String targetKey in <String>{
+      ...artworksByTarget.keys,
+      ...notesByTarget.keys,
+    }) {
+      folderExtras[targetKey] = ScannedFolderExtras(
+        folderPath: targetKey,
+        folderArtworks:
+            artworksByTarget[targetKey] ?? const <ArtworkCandidate>[],
+        linerNotes: notesByTarget[targetKey] ?? const <LinerNote>[],
+      );
     }
 
     final List<Album> groupedAlbums = AlbumGrouper.group(
@@ -936,6 +1016,26 @@ final class LibraryScannerService {
 
   Future<String> _readTextFileWithFallback(File file) async {
     final Uint8List bytes = await file.readAsBytes();
+    if (bytes.length >= 2) {
+      // UTF-16LE BOM
+      if (bytes[0] == 0xFF && bytes[1] == 0xFE) {
+        final int unitCount = (bytes.length - 2) ~/ 2;
+        final List<int> units = List<int>.generate(
+          unitCount,
+          (int i) => bytes[2 + i * 2] | (bytes[3 + i * 2] << 8),
+        );
+        return String.fromCharCodes(units);
+      }
+      // UTF-16BE BOM
+      if (bytes[0] == 0xFE && bytes[1] == 0xFF) {
+        final int unitCount = (bytes.length - 2) ~/ 2;
+        final List<int> units = List<int>.generate(
+          unitCount,
+          (int i) => (bytes[2 + i * 2] << 8) | bytes[3 + i * 2],
+        );
+        return String.fromCharCodes(units);
+      }
+    }
     try {
       return utf8.decode(bytes);
     } on FormatException {

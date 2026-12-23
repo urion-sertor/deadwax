@@ -34,12 +34,14 @@ enum QueueAction {
   noop,
 }
 
-/// Single uniquely identified slot in the playback queue, allowing duplicate
-/// tracks to be reordered or removed unambiguously.
+/// Single uniquely identified slot in the playback queue, distinguishing
+/// explicit user-queued tracks (*Next in Queue*, Spotify style) from
+/// album/playlist context tracks (*Next from: Album*).
 final class QueueEntry {
   const QueueEntry({
     required this.queueId,
     required this.track,
+    this.isUserQueued = false,
   });
 
   factory QueueEntry.fromJson(Map<String, Object?> json) {
@@ -57,19 +59,26 @@ final class QueueEntry {
     return QueueEntry(
       queueId: (json['queueId'] as String?) ?? track.id,
       track: track,
+      isUserQueued: (json['isUserQueued'] as bool?) ?? false,
     );
   }
 
   final String queueId;
   final AudioTrack track;
 
+  /// `true` when explicitly queued by the user (*Next in Queue*), which always
+  /// plays ahead of remaining album/context tracks (*Next from*).
+  final bool isUserQueued;
+
   QueueEntry copyWith({
     String? queueId,
     AudioTrack? track,
+    bool? isUserQueued,
   }) {
     return QueueEntry(
       queueId: queueId ?? this.queueId,
       track: track ?? this.track,
+      isUserQueued: isUserQueued ?? this.isUserQueued,
     );
   }
 
@@ -77,6 +86,7 @@ final class QueueEntry {
     return <String, Object?>{
       'queueId': queueId,
       'track': track.toJson(),
+      if (isUserQueued) 'isUserQueued': true,
     };
   }
 
@@ -87,14 +97,19 @@ final class QueueEntry {
     }
     return other is QueueEntry &&
         other.queueId == queueId &&
-        other.track == track;
+        other.track == track &&
+        other.isUserQueued == isUserQueued;
   }
 
   @override
-  int get hashCode => Object.hash(queueId, track);
+  int get hashCode => Object.hash(queueId, track, isUserQueued);
 }
 
-/// Immutable snapshot of the active Deadwax playback queue.
+/// Immutable snapshot of the active Deadwax playback queue following Spotify's
+/// 3-part mental model:
+/// 1. [currentEntry] (*Now Playing*)
+/// 2. [userQueueEntries] (*Next in Queue* — user-added tracks ahead of album)
+/// 3. [nextFromContextEntries] (*Next from: [contextTitle]* — remaining context).
 final class PlaybackQueueState {
   PlaybackQueueState({
     required List<QueueEntry> entries,
@@ -102,6 +117,7 @@ final class PlaybackQueueState {
     required this.currentIndex,
     this.repeatMode = RepeatMode.off,
     this.isShuffleEnabled = false,
+    this.contextTitle,
   }) : entries = List<QueueEntry>.unmodifiable(entries),
        originalEntries = List<QueueEntry>.unmodifiable(originalEntries);
 
@@ -141,10 +157,13 @@ final class PlaybackQueueState {
 
     return PlaybackQueueState(
       entries: entries,
-      originalEntries: original.isEmpty ? entries : original,
+      originalEntries: original.isEmpty
+          ? entries.where((QueueEntry e) => !e.isUserQueued).toList()
+          : original,
       currentIndex: safeIndex,
       repeatMode: RepeatMode.fromId(json['repeatMode'] as String?),
       isShuffleEnabled: (json['isShuffleEnabled'] as bool?) ?? false,
+      contextTitle: json['contextTitle'] as String?,
     );
   }
 
@@ -153,6 +172,7 @@ final class PlaybackQueueState {
   final int? currentIndex;
   final RepeatMode repeatMode;
   final bool isShuffleEnabled;
+  final String? contextTitle;
 
   bool get isEmpty => entries.isEmpty;
   bool get isNotEmpty => entries.isNotEmpty;
@@ -172,13 +192,56 @@ final class PlaybackQueueState {
     entries.map((QueueEntry e) => e.track),
   );
 
-  /// Upcoming queue entries strictly after [currentIndex] (*Up Next*).
+  /// All upcoming entries strictly after [currentIndex] (`userQueue` + `nextFrom`).
   List<QueueEntry> get upNextEntries {
     final int? idx = currentIndex;
     if (idx == null || idx + 1 >= entries.length) {
       return const <QueueEntry>[];
     }
     return List<QueueEntry>.unmodifiable(entries.sublist(idx + 1));
+  }
+
+  /// Start index in [entries] of the *Next in Queue* user-added block.
+  int get userQueueStartIndex {
+    final int? idx = currentIndex;
+    if (idx == null) {
+      return 0;
+    }
+    return idx + 1;
+  }
+
+  /// Explicit user-added tracks (*Next in Queue*) sitting immediately after
+  /// [currentIndex] and strictly ahead of remaining album/context tracks.
+  List<QueueEntry> get userQueueEntries {
+    final int start = userQueueStartIndex;
+    if (currentIndex == null || start >= entries.length) {
+      return const <QueueEntry>[];
+    }
+    final List<QueueEntry> result = <QueueEntry>[];
+    for (int i = start; i < entries.length; i++) {
+      if (!entries[i].isUserQueued) {
+        break;
+      }
+      result.add(entries[i]);
+    }
+    return List<QueueEntry>.unmodifiable(result);
+  }
+
+  /// Index in [entries] where newly user-queued tracks are appended (end of
+  /// [userQueueEntries], right before [nextFromContextEntries]).
+  int get userQueueInsertionIndex =>
+      userQueueStartIndex + userQueueEntries.length;
+
+  /// Start index in [entries] of the remaining album/context tracks.
+  int get contextUpcomingStartIndex => userQueueInsertionIndex;
+
+  /// Remaining upcoming album/context tracks playing after [userQueueEntries].
+  List<QueueEntry> get nextFromContextEntries {
+    final int start = contextUpcomingStartIndex;
+    if (currentIndex == null || start >= entries.length) {
+      return const <QueueEntry>[];
+    }
+    return List<QueueEntry>.unmodifiable(entries.sublist(start));
   }
 
   bool get hasNext {
@@ -220,8 +283,46 @@ final class PlaybackQueueState {
       'currentIndex': currentIndex,
       'repeatMode': repeatMode.id,
       'isShuffleEnabled': isShuffleEnabled,
+      if (contextTitle != null) 'contextTitle': contextTitle,
     };
   }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) {
+      return true;
+    }
+    if (other is! PlaybackQueueState ||
+        other.currentIndex != currentIndex ||
+        other.repeatMode != repeatMode ||
+        other.isShuffleEnabled != isShuffleEnabled ||
+        other.contextTitle != contextTitle ||
+        other.entries.length != entries.length ||
+        other.originalEntries.length != originalEntries.length) {
+      return false;
+    }
+    for (int i = 0; i < entries.length; i++) {
+      if (other.entries[i] != entries[i]) {
+        return false;
+      }
+    }
+    for (int i = 0; i < originalEntries.length; i++) {
+      if (other.originalEntries[i] != originalEntries[i]) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    Object.hashAll(entries),
+    Object.hashAll(originalEntries),
+    currentIndex,
+    repeatMode,
+    isShuffleEnabled,
+    contextTitle,
+  );
 }
 
 /// Outcome of a navigation or mutation operation on [PlaybackQueueController].
@@ -237,17 +338,23 @@ final class QueueNavigationResult {
   final AudioTrack? track;
 }
 
-/// Pure Dart playback queue state machine handling Up Next editing, shuffle,
-/// repeat (`off` / `all` / `one`), `< 3s` vs `>= 3s` previous-track semantics
-/// (SPEC.md Rule 9), and unavailable/deleted file skipping (SPEC.md Rule 10).
+/// Pure Dart Spotify-style playback queue state machine handling:
+/// - Explicit *Next in Queue* (`addToQueue` inserts ahead of remaining album)
+/// - *Next from: Album* context preservation & independent `clearUserQueue`
+/// - Shuffle (preserves current track and manual queue while shuffling context)
+/// - Repeat (`off` / `all` / `one`), `< 3s` vs `>= 3s` previous-track rule
+///   (SPEC.md Rule 9), and missing/unavailable file skipping (SPEC.md Rule 10).
 final class PlaybackQueueController {
   PlaybackQueueController({
     PlaybackQueueState? initialState,
     Random? random,
   }) : _state = initialState ?? PlaybackQueueState.empty(),
-       _random = random ?? Random();
+       _random = random ?? Random() {
+    _syncNextIdCounterFromState(_state);
+  }
 
   static const int defaultPreviousRestartThresholdMs = 3000;
+  static final RegExp _queueIdPattern = RegExp(r'^q-(\d+)$');
 
   final Random _random;
   PlaybackQueueState _state;
@@ -257,12 +364,64 @@ final class PlaybackQueueController {
 
   String _allocateQueueId() => 'q-${_nextIdCounter++}';
 
-  /// Replaces the entire queue with [tracks], starting at [startIndex].
+  void _syncNextIdCounterFromState(PlaybackQueueState target) {
+    int maxSeen = _nextIdCounter - 1;
+    for (final QueueEntry entry in <QueueEntry>[
+      ...target.entries,
+      ...target.originalEntries,
+    ]) {
+      final RegExpMatch? match = _queueIdPattern.firstMatch(entry.queueId);
+      if (match != null) {
+        final int? parsed = int.tryParse(match.group(1)!);
+        if (parsed != null && parsed > maxSeen) {
+          maxSeen = parsed;
+        }
+      }
+    }
+    _nextIdCounter = maxSeen + 1;
+  }
+
+  /// Restores a previously persisted [PlaybackQueueState] without ID collisions.
+  PlaybackQueueState restoreState(PlaybackQueueState persistedState) {
+    _state = persistedState;
+    _syncNextIdCounterFromState(_state);
+    return _state;
+  }
+
+  /// Synchronizes [currentIndex] when the native gapless audio playlist
+  /// auto-advances seamlessly to [index] without interrupting playback.
+  PlaybackQueueState syncNaturalAdvanceToIndex(int index) {
+    if (index < 0 ||
+        index >= _state.entries.length ||
+        index == _state.currentIndex) {
+      return _state;
+    }
+    _state = PlaybackQueueState(
+      entries: _state.entries,
+      originalEntries: _state.originalEntries,
+      currentIndex: index,
+      repeatMode: _state.repeatMode,
+      isShuffleEnabled: _state.isShuffleEnabled,
+      contextTitle: _state.contextTitle,
+    );
+    return _state;
+  }
+
+  /// Replaces the entire queue with [tracks] as a new playback context
+  /// (e.g. an album), starting at [startIndex].
   QueueNavigationResult setQueue(
     List<AudioTrack> tracks, {
     int startIndex = 0,
     bool? shuffle,
+    String? contextTitle,
   }) {
+    final String? cleanContext =
+        (contextTitle != null && contextTitle.trim().isNotEmpty)
+        ? contextTitle.trim()
+        : (tracks.isNotEmpty && tracks.first.album.trim().isNotEmpty
+              ? tracks.first.album.trim()
+              : null);
+
     if (tracks.isEmpty) {
       _state = PlaybackQueueState(
         entries: const <QueueEntry>[],
@@ -306,6 +465,7 @@ final class PlaybackQueueController {
       currentIndex: activeIndex,
       repeatMode: _state.repeatMode,
       isShuffleEnabled: effectiveShuffle,
+      contextTitle: cleanContext,
     );
 
     final AudioTrack chosen = _state.currentTrack!;
@@ -320,24 +480,30 @@ final class PlaybackQueueController {
     );
   }
 
-  /// Inserts [track] immediately after the current track (*Play Next*).
+  /// Inserts [track] at the front of *Next in Queue* (plays immediately after
+  /// the current track).
   PlaybackQueueState playNext(AudioTrack track) =>
       playNextAll(<AudioTrack>[track]);
 
-  /// Inserts [tracks] immediately after the current track in their given order.
+  /// Inserts [tracks] at the front of *Next in Queue*.
   PlaybackQueueState playNextAll(List<AudioTrack> tracks) {
     if (tracks.isEmpty) {
       return _state;
     }
 
-    final List<QueueEntry> newEntries = tracks
-        .map((AudioTrack t) => QueueEntry(queueId: _allocateQueueId(), track: t))
-        .toList();
-
     if (_state.isEmpty) {
+      final List<QueueEntry> initial = tracks
+          .map(
+            (AudioTrack t) => QueueEntry(
+              queueId: _allocateQueueId(),
+              track: t,
+              isUserQueued: true,
+            ),
+          )
+          .toList();
       _state = PlaybackQueueState(
-        entries: newEntries,
-        originalEntries: newEntries,
+        entries: initial,
+        originalEntries: initial,
         currentIndex: 0,
         repeatMode: _state.repeatMode,
         isShuffleEnabled: _state.isShuffleEnabled,
@@ -345,64 +511,143 @@ final class PlaybackQueueController {
       return _state;
     }
 
-    final int insertIndex = (_state.currentIndex ?? -1) + 1;
+    final List<QueueEntry> newEntries = tracks
+        .map(
+          (AudioTrack t) => QueueEntry(
+            queueId: _allocateQueueId(),
+            track: t,
+            isUserQueued: true,
+          ),
+        )
+        .toList();
+
+    final int insertIndex = _state.userQueueStartIndex;
     final List<QueueEntry> nextActive = List<QueueEntry>.of(_state.entries)
       ..insertAll(insertIndex, newEntries);
 
-    final List<QueueEntry> nextOriginal = List<QueueEntry>.of(
-      _state.originalEntries,
-    );
-    final QueueEntry? activeEntry = _state.currentEntry;
-    final int origAnchor = activeEntry == null
-        ? nextOriginal.length
-        : (nextOriginal.indexWhere(
-                (QueueEntry e) => e.queueId == activeEntry.queueId,
-              ) +
-              1);
-    final int safeOrigInsert = origAnchor <= 0
-        ? nextOriginal.length
-        : origAnchor.clamp(0, nextOriginal.length);
-    nextOriginal.insertAll(safeOrigInsert, newEntries);
-
     _state = PlaybackQueueState(
       entries: nextActive,
-      originalEntries: nextOriginal,
+      originalEntries: _state.originalEntries,
       currentIndex: _state.currentIndex,
       repeatMode: _state.repeatMode,
       isShuffleEnabled: _state.isShuffleEnabled,
+      contextTitle: _state.contextTitle,
     );
     return _state;
   }
 
-  /// Appends [track] to the end of the queue (*Add to Queue*).
+  /// Appends [track] to the user's *Next in Queue* block (Spotify behavior:
+  /// plays FIFO after current track and any previously user-queued tracks,
+  /// strictly ahead of the remaining album/context tracks).
   PlaybackQueueState addToQueue(AudioTrack track) =>
       addAllToQueue(<AudioTrack>[track]);
 
-  /// Appends [tracks] to the end of the queue.
+  /// Appends [tracks] to the user's *Next in Queue* block ahead of remaining
+  /// album/context tracks.
   PlaybackQueueState addAllToQueue(List<AudioTrack> tracks) {
     if (tracks.isEmpty) {
       return _state;
     }
 
+    if (_state.isEmpty) {
+      final List<QueueEntry> initial = tracks
+          .map(
+            (AudioTrack t) => QueueEntry(
+              queueId: _allocateQueueId(),
+              track: t,
+            ),
+          )
+          .toList();
+      _state = PlaybackQueueState(
+        entries: initial,
+        originalEntries: initial,
+        currentIndex: 0,
+        repeatMode: _state.repeatMode,
+        isShuffleEnabled: _state.isShuffleEnabled,
+        contextTitle: tracks.first.album.trim().isNotEmpty
+            ? tracks.first.album.trim()
+            : null,
+      );
+      return _state;
+    }
+
     final List<QueueEntry> newEntries = tracks
-        .map((AudioTrack t) => QueueEntry(queueId: _allocateQueueId(), track: t))
+        .map(
+          (AudioTrack t) => QueueEntry(
+            queueId: _allocateQueueId(),
+            track: t,
+            isUserQueued: true,
+          ),
+        )
         .toList();
 
-    final List<QueueEntry> nextActive = <QueueEntry>[
-      ..._state.entries,
-      ...newEntries,
-    ];
-    final List<QueueEntry> nextOriginal = <QueueEntry>[
-      ..._state.originalEntries,
-      ...newEntries,
-    ];
+    final int insertIndex = _state.userQueueInsertionIndex;
+    final List<QueueEntry> nextActive = List<QueueEntry>.of(_state.entries)
+      ..insertAll(insertIndex, newEntries);
 
     _state = PlaybackQueueState(
       entries: nextActive,
-      originalEntries: nextOriginal,
-      currentIndex: _state.currentIndex ?? 0,
+      originalEntries: _state.originalEntries,
+      currentIndex: _state.currentIndex,
       repeatMode: _state.repeatMode,
       isShuffleEnabled: _state.isShuffleEnabled,
+      contextTitle: _state.contextTitle,
+    );
+    return _state;
+  }
+
+  /// Clears ONLY the user-added *Next in Queue* tracks (Spotify's "Clear"
+  /// button), keeping the active track and remaining *Next from: Album* intact.
+  PlaybackQueueState clearUserQueue() {
+    final int? idx = _state.currentIndex;
+    if (_state.isEmpty || idx == null) {
+      return _state;
+    }
+    final int userCount = _state.userQueueEntries.length;
+    if (userCount == 0) {
+      return _state;
+    }
+
+    final int start = _state.userQueueStartIndex;
+    final List<QueueEntry> nextActive = List<QueueEntry>.of(_state.entries)
+      ..removeRange(start, start + userCount);
+
+    _state = PlaybackQueueState(
+      entries: nextActive,
+      originalEntries: _state.originalEntries,
+      currentIndex: idx,
+      repeatMode: _state.repeatMode,
+      isShuffleEnabled: _state.isShuffleEnabled,
+      contextTitle: _state.contextTitle,
+    );
+    return _state;
+  }
+
+  /// Removes all upcoming entries strictly after `currentIndex` while leaving
+  /// the currently playing track untouched.
+  PlaybackQueueState clearUpNext() {
+    final int? idx = _state.currentIndex;
+    if (_state.isEmpty || idx == null || idx + 1 >= _state.entries.length) {
+      return _state;
+    }
+    final Set<String> removedIds = _state.entries
+        .sublist(idx + 1)
+        .map((QueueEntry e) => e.queueId)
+        .toSet();
+    final List<QueueEntry> keptActive = _state.entries.sublist(0, idx + 1);
+    final List<QueueEntry> keptOriginal = _state.originalEntries
+        .where((QueueEntry e) => !removedIds.contains(e.queueId))
+        .toList();
+
+    _state = PlaybackQueueState(
+      entries: keptActive,
+      originalEntries: keptOriginal.isEmpty
+          ? keptActive.where((QueueEntry e) => !e.isUserQueued).toList()
+          : keptOriginal,
+      currentIndex: idx,
+      repeatMode: _state.repeatMode,
+      isShuffleEnabled: _state.isShuffleEnabled,
+      contextTitle: _state.contextTitle,
     );
     return _state;
   }
@@ -439,6 +684,7 @@ final class PlaybackQueueController {
         currentIndex: 0,
         repeatMode: _state.repeatMode,
         isShuffleEnabled: _state.isShuffleEnabled,
+        contextTitle: _state.contextTitle,
       );
       return QueueNavigationResult(state: _state, action: QueueAction.noop);
     }
@@ -450,6 +696,7 @@ final class PlaybackQueueController {
         currentIndex: oldCurrent - 1,
         repeatMode: _state.repeatMode,
         isShuffleEnabled: _state.isShuffleEnabled,
+        contextTitle: _state.contextTitle,
       );
       return QueueNavigationResult(state: _state, action: QueueAction.noop);
     }
@@ -461,6 +708,7 @@ final class PlaybackQueueController {
         currentIndex: oldCurrent,
         repeatMode: _state.repeatMode,
         isShuffleEnabled: _state.isShuffleEnabled,
+        contextTitle: _state.contextTitle,
       );
       return QueueNavigationResult(state: _state, action: QueueAction.noop);
     }
@@ -478,6 +726,7 @@ final class PlaybackQueueController {
         currentIndex: nextActive.length - 1,
         repeatMode: _state.repeatMode,
         isShuffleEnabled: _state.isShuffleEnabled,
+        contextTitle: _state.contextTitle,
       );
       return QueueNavigationResult(state: _state, action: QueueAction.stop);
     }
@@ -488,6 +737,7 @@ final class PlaybackQueueController {
       currentIndex: nextAvailable,
       repeatMode: _state.repeatMode,
       isShuffleEnabled: _state.isShuffleEnabled,
+      contextTitle: _state.contextTitle,
     );
     return QueueNavigationResult(
       state: _state,
@@ -519,7 +769,7 @@ final class PlaybackQueueController {
 
     final List<QueueEntry> nextOriginal = _state.isShuffleEnabled
         ? _state.originalEntries
-        : List<QueueEntry>.of(reordered);
+        : reordered.where((QueueEntry e) => !e.isUserQueued).toList();
 
     _state = PlaybackQueueState(
       entries: reordered,
@@ -529,6 +779,7 @@ final class PlaybackQueueController {
           : _state.currentIndex,
       repeatMode: _state.repeatMode,
       isShuffleEnabled: _state.isShuffleEnabled,
+      contextTitle: _state.contextTitle,
     );
     return _state;
   }
@@ -545,6 +796,7 @@ final class PlaybackQueueController {
       currentIndex: index,
       repeatMode: _state.repeatMode,
       isShuffleEnabled: _state.isShuffleEnabled,
+      contextTitle: _state.contextTitle,
     );
     final AudioTrack target = _state.entries[index].track;
     return QueueNavigationResult(
@@ -554,7 +806,8 @@ final class PlaybackQueueController {
     );
   }
 
-  /// Advances to the next playable track, respecting `repeatMode` and skipping
+  /// Advances to the next playable track, consuming *Next in Queue* before
+  /// continuing *Next from: Album*, respecting `repeatMode`, and skipping
   /// unavailable tracks automatically (SPEC.md Rule 10).
   QueueNavigationResult next({bool isAutoAdvance = false}) {
     if (_state.isEmpty || _state.currentIndex == null) {
@@ -579,6 +832,7 @@ final class PlaybackQueueController {
       startInclusive: currentIdx + 1,
       wrap: _state.repeatMode == RepeatMode.all,
       stopExclusiveOnWrap: currentIdx + 1,
+      skipUserQueuedOnWrap: true,
     );
 
     if (targetIndex == null) {
@@ -594,6 +848,7 @@ final class PlaybackQueueController {
       currentIndex: targetIndex,
       repeatMode: _state.repeatMode,
       isShuffleEnabled: _state.isShuffleEnabled,
+      contextTitle: _state.contextTitle,
     );
 
     return QueueNavigationResult(
@@ -607,8 +862,7 @@ final class PlaybackQueueController {
 
   /// Handles the Previous track command according to SPEC.md Rule 9:
   /// - `position >= 3000 ms` -> restarts current track to `00:00`.
-  /// - `position < 3000 ms` -> jumps to the previous available track (wrapping
-  ///   to the end when `repeatMode == RepeatMode.all`, or restarting track 0).
+  /// - `position < 3000 ms` -> jumps to the previous available track.
   QueueNavigationResult previous({
     required int currentPositionMs,
     int restartThresholdMs = defaultPreviousRestartThresholdMs,
@@ -652,6 +906,7 @@ final class PlaybackQueueController {
       currentIndex: prevIndex,
       repeatMode: _state.repeatMode,
       isShuffleEnabled: _state.isShuffleEnabled,
+      contextTitle: _state.contextTitle,
     );
 
     return QueueNavigationResult(
@@ -663,10 +918,12 @@ final class PlaybackQueueController {
     );
   }
 
-  /// Toggles shuffle on/off while preserving the active track.
+  /// Toggles shuffle on/off while preserving the active track AND keeping the
+  /// user's explicit *Next in Queue* intact right after it (Spotify behavior).
   PlaybackQueueState toggleShuffle() => setShuffle(!_state.isShuffleEnabled);
 
-  /// Enables or disables shuffle while keeping the currently playing track active.
+  /// Enables or disables shuffle while keeping the currently playing track and
+  /// user-added *Next in Queue* untouched.
   PlaybackQueueState setShuffle(bool enabled) {
     if (enabled == _state.isShuffleEnabled) {
       return _state;
@@ -679,47 +936,85 @@ final class PlaybackQueueController {
         currentIndex: null,
         repeatMode: _state.repeatMode,
         isShuffleEnabled: enabled,
+        contextTitle: _state.contextTitle,
       );
       return _state;
     }
 
     final QueueEntry? current = _state.currentEntry;
+    final List<QueueEntry> preservedUserQueue = _state.userQueueEntries;
+    final Set<String> preservedUserIds = preservedUserQueue
+        .map((QueueEntry e) => e.queueId)
+        .toSet();
 
     if (enabled) {
-      final List<QueueEntry> pool = List<QueueEntry>.of(_state.entries);
-      if (current != null) {
-        pool.removeWhere((QueueEntry e) => e.queueId == current.queueId);
-        pool.shuffle(_random);
-        final List<QueueEntry> shuffled = <QueueEntry>[current, ...pool];
-        _state = PlaybackQueueState(
-          entries: shuffled,
-          originalEntries: _state.originalEntries,
-          currentIndex: 0,
-          repeatMode: _state.repeatMode,
-          isShuffleEnabled: true,
-        );
-      } else {
-        pool.shuffle(_random);
-        _state = PlaybackQueueState(
-          entries: pool,
-          originalEntries: _state.originalEntries,
-          currentIndex: 0,
-          repeatMode: _state.repeatMode,
-          isShuffleEnabled: true,
-        );
-      }
+      final List<QueueEntry> contextPool = _state.entries
+          .where(
+            (QueueEntry e) =>
+                e.queueId != current?.queueId &&
+                !e.isUserQueued &&
+                !preservedUserIds.contains(e.queueId),
+          )
+          .toList();
+      contextPool.shuffle(_random);
+
+      final List<QueueEntry> shuffled = <QueueEntry>[
+        ?current,
+        ...preservedUserQueue,
+        ...contextPool,
+      ];
+      _state = PlaybackQueueState(
+        entries: shuffled,
+        originalEntries: _state.originalEntries,
+        currentIndex: 0,
+        repeatMode: _state.repeatMode,
+        isShuffleEnabled: true,
+        contextTitle: _state.contextTitle,
+      );
     } else {
-      final List<QueueEntry> restored = List<QueueEntry>.of(
+      final List<QueueEntry> restoredContext = List<QueueEntry>.of(
         _state.originalEntries,
       );
-      final int restoredIndex = current == null
-          ? 0
-          : restored.indexWhere((QueueEntry e) => e.queueId == current.queueId);
+      if (current == null) {
+        _state = PlaybackQueueState(
+          entries: restoredContext,
+          originalEntries: restoredContext,
+          currentIndex: restoredContext.isEmpty ? null : 0,
+          repeatMode: _state.repeatMode,
+          contextTitle: _state.contextTitle,
+        );
+        return _state;
+      }
+
+      final int anchorInOrig = restoredContext.indexWhere(
+        (QueueEntry e) => e.queueId == current.queueId,
+      );
+
+      final List<QueueEntry> rebuilt;
+      final int nextCurrentIdx;
+      if (anchorInOrig >= 0) {
+        rebuilt = <QueueEntry>[
+          ...restoredContext.sublist(0, anchorInOrig + 1),
+          ...preservedUserQueue,
+          ...restoredContext.sublist(anchorInOrig + 1),
+        ];
+        nextCurrentIdx = anchorInOrig;
+      } else {
+        // Active track was itself a user-queued track: place it at current spot.
+        rebuilt = <QueueEntry>[
+          current,
+          ...preservedUserQueue,
+          ...restoredContext,
+        ];
+        nextCurrentIdx = 0;
+      }
+
       _state = PlaybackQueueState(
-        entries: restored,
-        originalEntries: restored,
-        currentIndex: restoredIndex >= 0 ? restoredIndex : 0,
+        entries: rebuilt,
+        originalEntries: restoredContext,
+        currentIndex: nextCurrentIdx,
         repeatMode: _state.repeatMode,
+        contextTitle: _state.contextTitle,
       );
     }
     return _state;
@@ -746,6 +1041,7 @@ final class PlaybackQueueController {
       currentIndex: _state.currentIndex,
       repeatMode: mode,
       isShuffleEnabled: _state.isShuffleEnabled,
+      contextTitle: _state.contextTitle,
     );
     return _state;
   }
@@ -795,6 +1091,7 @@ final class PlaybackQueueController {
       currentIndex: _state.currentIndex,
       repeatMode: _state.repeatMode,
       isShuffleEnabled: _state.isShuffleEnabled,
+      contextTitle: _state.contextTitle,
     );
     return _state;
   }
@@ -816,6 +1113,7 @@ final class PlaybackQueueController {
     required int startInclusive,
     required bool wrap,
     int? stopExclusiveOnWrap,
+    bool skipUserQueuedOnWrap = false,
   }) {
     for (int i = startInclusive; i < list.length; i++) {
       if (list[i].track.isAvailable) {
@@ -830,8 +1128,18 @@ final class PlaybackQueueController {
       list.length,
     );
     for (int i = 0; i < limit; i++) {
+      if (skipUserQueuedOnWrap && list[i].isUserQueued) {
+        continue;
+      }
       if (list[i].track.isAvailable) {
         return i;
+      }
+    }
+    if (skipUserQueuedOnWrap) {
+      for (int i = 0; i < limit; i++) {
+        if (list[i].track.isAvailable) {
+          return i;
+        }
       }
     }
     return null;

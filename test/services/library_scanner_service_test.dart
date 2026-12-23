@@ -194,16 +194,20 @@ void main() {
       await Directory(p.join(musicDir.path, 'EmptyFolder')).create();
 
       // Album 1: nested `nostalgia, ULTRA/nostalgia, ULTRA/` with HD folder PNG,
-      // low-res APIC, blank TYER/TCON, .rtf liner note, and paired .lrc.
+      // low-res APIC, blank TYER/TCON, .rtf liner note placed in outer wrapper
+      // folder, and paired .lrc.
+      final Directory nuOuterDir = Directory(
+        p.join(musicDir.path, 'nostalgia, ULTRA'),
+      )..createSync(recursive: true);
       final Directory nuDir = Directory(
-        p.join(musicDir.path, 'nostalgia, ULTRA', 'nostalgia, ULTRA'),
+        p.join(nuOuterDir.path, 'nostalgia, ULTRA'),
       )..createSync(recursive: true);
 
       final Uint8List smallApic = _syntheticPng(400, 400);
       final Uint8List hdCover = _syntheticPng(1417, 1417, extraPadBytes: 2048);
       await File(p.join(nuDir.path, 'nostalcover.png')).writeAsBytes(hdCover);
       await File(
-        p.join(nuDir.path, 'the thank yous (Autosaved) (1).rtf'),
+        p.join(nuOuterDir.path, 'the thank yous (Autosaved) (1).rtf'),
       ).writeAsString(
         r'{\rtf1\ansi\ansicpg1252'
         r'{\fonttbl\f0\fnil OratorStd;}'

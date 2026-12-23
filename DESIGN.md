@@ -65,6 +65,8 @@ Para evitar duplicar lógica de reproducción entre discos, todo skin en `lib/ui
 
 ## 4. Especificación de los 3 Skins Artesanales + Fallback
 
+> **Nota de refinación tipográfica (S-04 / S-05):** Las tipografías listadas abajo para cada skin artesanal son una base inicial. Antes de implementar cada skin (`nostalgia, ULTRA`, `Unreleased, MISC.`, `Endless`), se consensuará con el usuario el uso de la **tipografía literal o lo más fiel posible al diseño físico/portada de cada disco** (empaquetada localmente para fidelidad 100 % offline).
+
 ### 4.1 Skin `nostalgia, ULTRA` (2011 · Mixtape · 35mm / Cassette)
 - **Atmósfera:** Analógico cálido nocturno inspirado en fotografía Kodak 35mm, bosque oscuro y el naranja BMW E30 M3.
 - **Paleta:**
@@ -106,12 +108,18 @@ Para evitar duplicar lógica de reproducción entre discos, todo skin en `lib/ui
 ## 5. Ergonomía Dual: Windows Desktop vs. Android Mobile
 
 ### Windows Desktop (`>= 960px`, objetivo habitual `1280×720+`)
-- **Estantería (*Shelf*):** barra de título limpia con indicador discreto `TRAY READY`, sidebar lateral estrecha (`~205px`: *Shelf, Tracks, Up Next, Skins, Folders, Settings* + bloque inferior de estado `DISCORD RPC` y motor `LIBMPV`), rejilla amplia de 4 columnas (adaptativa a 3/5 según ancho) y barra inferior fija (`76px`) con controles y accesos rápidos a `LRC`, `NOTES`, `QUEUE` y volumen.
+- **Colección (*Shelf* / personalizable):** barra de título limpia con indicador discreto `TRAY READY` *(en S-06 se integrará como barra de título custom sin bordes en Windows con arrastre de ventana, doble clic para maximizar y controles propios Minimizar / Maximizar / Cerrar + logo oficial de Deadwax para Windows y Android)*, sidebar lateral estrecha (`~205px`: *Colección/Shelf, Tracks, Up Next, Now Playing, Folders, Settings* — y *Skins* a partir de S-04 — + bloque inferior de estado `DISCORD RPC` y motor `LIBMPV`), rejilla amplia de 4 columnas (adaptativa a 3/5 según ancho) y barra inferior fija (`76px`) con controles, bloque izquierdo interactivo desplegable (`▲/▼`) para abrir/plegar *Now Playing*, accesos rápidos a `LRC`, `NOTES`, `QUEUE` y volumen.
+- **Ergonomía de ratón y controles en escritorio:**
+  - Cursor `click` (mano) uniforme en todos los elementos interactivos; **cero *tooltips* flotantes redundantes** en controles obvios (shuffle, anterior, play/pausa, siguiente, bucle, volumen/mute y cambio rápido claro/oscuro).
+  - Desplazamiento fluido con interpolación suave de la rueda del ratón (`SmoothDesktopScrollController`) + barra de desplazamiento interactiva 1:1 y cero reconstrucciones del árbol principal durante los ticks de reproducción.
+  - En álbumes de la colección: **1 clic** abre el detalle del disco y el botón circular de Play lo reproduce directamente (sin doble clic).
+  - En filas de canciones (detalle de álbum, pistas y cola): **1 clic** selecciona la fila, **doble clic** reproduce la pista y **clic derecho** abre el menú contextual (*Reproducir, Añadir a la cola, Ir al álbum*) bajo el cursor (además del botón `...`).
+  - **Cola estilo Spotify:** dividida en 3 bloques limpios (`SONANDO AHORA` → `SIGUIENTE EN LA COLA` con botón `VACIAR` que solo borra las canciones añadidas manualmente por delante del disco → `SIGUIENTE DESDE: <Álbum>` con solo las pistas restantes del disco).
 - **Vista *Now Playing* (Skin activo):** composición asimétrica de 2 columnas (`~380px` izquierda fija con portada HD + artefacto táctil del álbum; columna derecha flexible con cabecera, pestañas `Tracklist / Lyrics / Liner Notes / Up Next`, lista scrollable y barra inferior de transporte).
-- **System Tray:** cerrar o minimizar a bandeja mantiene la reproducción viva con consumo mínimo; menú contextual nativo (*Play/Pause, Previous, Next, Open Deadwax, Quit*).
+- **System Tray:** pulsar `X` minimiza a bandeja por defecto (configurable en *Ajustes*) manteniendo la reproducción viva con consumo mínimo; menú contextual nativo (*Play/Pause, Previous, Next, Open Deadwax, Quit*).
 
 ### Android Mobile (`360px`–`430px`)
-- **Estantería (*Shelf*):** rejilla limpia de 2 columnas con generoso espacio respirable, navegación a una mano y **mini-player** flotante/anclado abajo (`60px`) que se expande con gesto vertical a pantalla completa.
+- **Colección (*Shelf* / personalizable):** rejilla limpia de 2 columnas con generoso espacio respirable, navegación a una mano (1 toque en pista reproduce inmediatamente), gesto **deslizar izquierda → derecha** sobre cualquier canción para añadirla a la cola sin sacarla del disco, gesto **deslizar derecha → izquierda** dentro de la cola para eliminarla, botón **Atrás** del sistema Android navegando por el historial interno de la app antes de minimizar, y **mini-player** anclado abajo (`60px`) con indicador `▲` que se expande al tocar o deslizar hacia arriba a pantalla completa.
 - **Vista *Now Playing* (Skin activo):** portada protagonista centrada, versión compacta del artefacto del álbum, título + artista, scrubber táctil amplio (área táctil `>= 48dp`), controles grandes accesibles con el pulgar y pestañas inferiores (`LYRICS · LINER NOTES · UP NEXT`) abribles como *bottom sheet* con el mismo skin del álbum.
 - **Segundo plano:** controles completos y carátula HD en notificación del sistema, pantalla bloqueada y metadatos AVRCP por Bluetooth vía `audio_service`.
 
@@ -119,7 +127,7 @@ Para evitar duplicar lógica de reproducción entre discos, todo skin en `lib/ui
 
 ## 6. Idioma de Interfaz (`ES / EN`) y Estados de Sistema
 
-- **Bilingüe desde V1 (`es` / `en`):** selector inmediato en *Settings* (por defecto detecta idioma del sistema con respaldo en `en`). Las etiquetas cortas de diseño (*Shelf / Estantería*, *Up Next / A continuación*, *Liner Notes / Libreto*, *Lyrics / Letras*, *Gapless*) se mantienen breves para no romper botones ni barras en `360px`.
+- **Bilingüe desde V1 (`es` / `en`):** selector inmediato en *Settings* (por defecto detecta idioma del sistema con respaldo en `en`). La sección principal se llama **`SHELF`** en inglés y **`COLECCIÓN`** por defecto en español, con selector en *Ajustes* para cambiar entre *Colección / Archivo / Biblioteca* o un nombre personalizado (hasta 24 caracteres). Las etiquetas cortas de diseño (*Up Next / A continuación*, *Liner Notes / Libreto*, *Lyrics / Letras*, *Gapless*) se mantienen breves para no romper botones ni barras en `360px`.
 - **Estados obligatorios:**
   - *Empty (primera apertura):* lienzo limpio de galería invitando a seleccionar carpeta local de música (sin datos falsos ni pantallas saturadas).
   - *Scanning:* progreso real por carpeta/pista en barra discreta superior sin bloquear la navegación.

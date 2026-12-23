@@ -22,27 +22,29 @@ Su diferencial es un **Theme Engine artesanal por álbum**: cada disco compatibl
 ### Dentro de V1
 - **Multiplataforma real:** compilación nativa **Windows Desktop** (bajo consumo de RAM/CPU) y **Android** (reproducción en segundo plano, controles en notificación/pantalla bloqueada y auriculares Bluetooth vía `audio_service`).
 - **Motor de audio de alta fidelidad (`media_kit` / `libmpv`):** soporte nativo para `FLAC`, `ALAC`, `WAV`, `MP3`, `M4A/AAC`, `OGG`, `OPUS`, con **reproducción *gapless*** (sin cortes silenciosos entre pistas continuas).
-- **Escáner local robusto:** importación de una o varias carpetas raíz, indexación incremental en caché local (SQLite / Drift o JSON estructurado), tolerante a carpetas anidadas, tags sucios, discos múltiples y archivos auxiliares.
+- **Escáner local robusto:** importación de una o varias carpetas raíz, indexación incremental en caché local (JSON estructurado atómico), tolerante a carpetas anidadas, tags sucios, discos múltiples y archivos auxiliares. En Android 11+ emplea `MANAGE_EXTERNAL_STORAGE` (con fallback a `READ_MEDIA_AUDIO` + `READ_MEDIA_IMAGES`) para leer audios, portadas HD, `.lrc` y `.rtf` con *gapless* nativo sobre rutas reales.
 - **Controles de reproducción y cola:**
   - Play/Pause, barra de progreso con *seek* preciso, volumen (Windows), *shuffle*, *repeat* (`off` / `all` / `one`), persistencia de última pista y posición.
-  - **Cola editable (*Up Next*):** *"Reproducir a continuación"*, *"Añadir a la cola"*, reordenar y quitar pistas.
+  - **Cola editable (*Up Next*, modelo Spotify):** *"Añadir a la cola"* en bloque *Siguiente en la cola* por delante de las pistas restantes del disco (*Siguiente desde*), botón *Vaciar* independiente, reordenar y quitar pistas.
 - **Letras locales y Libreto (*Liner Notes*):**
   - Detección automática de letras locales `.lrc` (sincronizadas por timestamp con auto-scroll y salto al pulsar una línea) y `.txt` estáticas junto a la pista.
   - Detección automática de notas de libreto dentro de la carpeta del álbum (`.txt`, `.md`, `.rtf` — p. ej. `the thank yous.rtf` en *nostalgia, ULTRA*).
 - **Theme Engine + 3 Skins artesanales + Skin base:**
   - Resolución automática de skin por metadatos normalizados + override manual por álbum.
   - Skins V1: `nostalgia, ULTRA`, `Unreleased, MISC.`, `Endless` y `Deadwax Core` (fallback para cualquier otro álbum).
-- **Idioma bilingüe (`ES / EN`):** interfaz completa disponible en **español e inglés** desde V1, con selector instantáneo en *Ajustes* (sin reiniciar reproducción).
+- **Idioma bilingüe (`ES / EN`) y sección personalizable:** interfaz completa disponible en **español e inglés** desde V1, con selector instantáneo en *Ajustes* (sin reiniciar reproducción) y nombre personalizable para la sección principal de discos (`COLECCIÓN` / `ARCHIVO` / `BIBLIOTECA` / texto propio en `ES`; `SHELF` por defecto en `EN`).
 - **Windows Desktop — Integración de sistema:**
   - Atajos de teclado globales/ventana (Espacio, flechas, volumen, mute) y teclas multimedia de hardware.
   - **Minimizar a bandeja del sistema (*System Tray*)** con menú rápido (*Play/Pause, Siguiente, Anterior, Abrir, Salir*) para escuchar sin ocupar la barra de tareas.
   - **Discord Rich Presence** vía IPC local (`\\.\pipe\discord-ipc-0`) con interruptor ON/OFF, barra de tiempo y soporte limpio de **portadas**.
 
-### No-Objetivos de V1 (Fuera de alcance)
+### No-Objetivos de V1 (Fuera de alcance · Reservado para V2)
 - Distribución de música, descargas, "semillas", cuentas en la nube o sincronización de archivos entre PC y Android.
-- **Mini-reproductor flotante compacto** en Windows *(reservado para V2)*.
+- **Mini-reproductor flotante compacto** en Windows *(V2)*.
+- **Migración a SAF puro (`content://` tree URI)** en Android para compatibilidad con publicación en Google Play Store *(en V1 se prioriza APK local/directo vía `MANAGE_EXTERNAL_STORAGE`)* *(V2)*.
+- **Letras online, créditos, *featurings* estructurados y anotaciones por canción:** integración de letras sincronizadas abiertas (p. ej. **LRCLIB**) junto con **API de Genius** (y/o notas locales por pista) para mostrar créditos, artistas invitados (*featurings*) estructurados y anotaciones independientes por canción — diferenciando notas del álbum (*Liner Notes*) de notas/anotaciones por pista *(V2; en V1 los títulos con `feat.` se muestran íntegros)* .
 - Edición/escritura destructiva de tags ID3/Vorbis en disco *(V1 es estrictamente solo lectura sobre los archivos de audio)*.
-- Scraping automático de letras de terceros, ecualizador paramétrico avanzado, ReplayGain DSP o reproducción de vídeo completo *(V2)*.
+- Ecualizador paramétrico avanzado, ReplayGain DSP o reproducción de vídeo completo *(V2)*.
 
 ---
 

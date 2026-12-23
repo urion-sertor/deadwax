@@ -94,6 +94,58 @@ void main() {
       expect(en.pickAudioFile, isNot(equals(es.pickAudioFile)));
       expect(en.statusPlaying, isNot(equals(es.statusPlaying)));
       expect(en.discordConnected, isNot(equals(es.discordConnected)));
+      expect(en.navShelf, isNot(equals(es.navShelf)));
+      expect(en.emptyShelfTitle, isNot(equals(es.emptyShelfTitle)));
+      expect(en.themeObsidianLabel, isNot(equals(es.themeObsidianLabel)));
+      expect(en.trayQuit, isNot(equals(es.trayQuit)));
+    });
+
+    test('parses AppLocale codes and formats multi-disc + liner note album tech lines', () {
+      expect(AppLocale.fromCode('es'), equals(AppLocale.es));
+      expect(AppLocale.fromCode('EN'), equals(AppLocale.en));
+      expect(AppLocale.fromCode('fr'), isNull);
+
+      final Album album = Album(
+        id: 'frank::nu',
+        title: 'nostalgia, ULTRA',
+        artist: 'Frank Ocean',
+        folderPath: '/music/nu',
+        discs: <DiscGroup>[
+          DiscGroup(
+            discNumber: 1,
+            tracks: <AudioTrack>[
+              AudioTrack.fromFilePath('/music/nu/01.mp3'),
+              AudioTrack.fromFilePath('/music/nu/02.mp3'),
+            ],
+          ),
+          DiscGroup(
+            discNumber: 2,
+            tracks: <AudioTrack>[
+              AudioTrack.fromFilePath('/music/nu/03.mp3'),
+            ],
+          ),
+        ],
+        totalDiscs: 2,
+        resolvedSkinId: AlbumSkinId.nostalgiaUltra,
+        linerNotes: const <LinerNote>[
+          LinerNote(
+            id: 'note-1',
+            filePath: '/music/nu/the thank yous.rtf',
+            title: 'the thank yous',
+            format: LinerNoteFormat.rtf,
+            plainText: 'Thanks.',
+          ),
+        ],
+      );
+
+      expect(
+        AppStrings.of(AppLocale.en).formatAlbumTechLine(album),
+        equals('2 DISCS · 3 TRACKS · RTF'),
+      );
+      expect(
+        AppStrings.of(AppLocale.es).formatAlbumTechLine(album),
+        equals('2 DISCOS · 3 PISTAS · RTF'),
+      );
     });
   });
 }
