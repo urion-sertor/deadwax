@@ -1,3 +1,4 @@
+import '../metadata/title_featuring_parser.dart';
 import '../models/audio_track.dart';
 
 /// Supported Discord Rich Presence activity types.
@@ -147,12 +148,18 @@ abstract final class DiscordActivityBuilder {
     DiscordActivityType activityType = DiscordActivityType.listening,
     String? largeImageKey,
   }) {
-    final String details = _clampField(
+    final ParsedTrackTitle parsedTitle = TitleFeaturingParser.parse(
       track.title,
+    );
+    final String details = _clampField(
+      parsedTitle.cleanTitle,
       fallback: 'Untitled Track',
     );
 
-    final String cleanArtist = track.artist.trim();
+    final String cleanArtist = TitleFeaturingParser.formatCommaSeparatedArtists(
+      artist: track.artist,
+      featuredArtists: parsedTitle.featuredArtists,
+    );
     final String cleanAlbum = track.album.trim();
 
     final String rawState;

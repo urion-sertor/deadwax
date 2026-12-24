@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../../core/core.dart';
+import 'discord_cover_service.dart';
 import 'discord_ipc_transport.dart';
 
 /// Connection lifecycle states for Windows Discord Rich Presence.
@@ -26,6 +27,8 @@ final class DiscordRpcSnapshot {
     required this.hasFallbackToPlaying,
     this.pipeName,
     this.lastEventMessage,
+    this.activeLargeImageKey,
+    this.activeCoverSource = DiscordCoverSource.fallback,
   });
 
   final DiscordRpcStatus status;
@@ -36,6 +39,8 @@ final class DiscordRpcSnapshot {
   final bool hasFallbackToPlaying;
   final String? pipeName;
   final String? lastEventMessage;
+  final String? activeLargeImageKey;
+  final DiscordCoverSource activeCoverSource;
 
   DiscordRpcSnapshot copyWith({
     DiscordRpcStatus? status,
@@ -47,6 +52,9 @@ final class DiscordRpcSnapshot {
     String? pipeName,
     bool clearPipeName = false,
     String? lastEventMessage,
+    String? activeLargeImageKey,
+    bool clearActiveLargeImageKey = false,
+    DiscordCoverSource? activeCoverSource,
   }) {
     return DiscordRpcSnapshot(
       status: status ?? this.status,
@@ -57,6 +65,10 @@ final class DiscordRpcSnapshot {
       hasFallbackToPlaying: hasFallbackToPlaying ?? this.hasFallbackToPlaying,
       pipeName: clearPipeName ? null : (pipeName ?? this.pipeName),
       lastEventMessage: lastEventMessage ?? this.lastEventMessage,
+      activeLargeImageKey: clearActiveLargeImageKey
+          ? null
+          : (activeLargeImageKey ?? this.activeLargeImageKey),
+      activeCoverSource: activeCoverSource ?? this.activeCoverSource,
     );
   }
 }
@@ -86,6 +98,7 @@ abstract interface class DiscordRpcController {
 final class DiscordRpcService implements DiscordRpcController {
   DiscordRpcService({
     DiscordIpcTransport? transport,
+    this.coverService,
     String? initialClientId,
     bool initialEnabled = true,
     bool? isPlatformSupported,
@@ -109,9 +122,33 @@ final class DiscordRpcService implements DiscordRpcController {
       hasFallbackToPlaying: false,
       lastEventMessage: _initialMessage(),
     );
+    _coverChangesSub = coverService?.changesStream.listen((_) {
+      final PlaybackSnapshot? latest = _latestPlayback;
+      if (_disposed ||
+          latest == null ||
+          !latest.hasTrack ||
+          !latest.isPlaying ||
+          _snapshot.status != DiscordRpcStatus.connected) {
+        return;
+      }
+      final DiscordCoverResolution resolved = _resolveCoverForTrack(
+        latest.track!,
+      );
+      // Only re-push when the resolved cover key actually changed (or when the
+      // user just enabled archive lookup for an album not yet looked up),
+      // preventing any feedback loop while an async lookup is in flight.
+      if (resolved.largeImageKey != _lastSentLargeImageKey) {
+        unawaited(syncPlayback(latest, force: true));
+      } else if (resolved.isFallback &&
+          coverService!.archiveLookupEnabled &&
+          !coverService!.isFetchingArchiveCovers) {
+        unawaited(_lookupCoverAsyncAndRepush(latest.track!));
+      }
+    });
   }
 
   final DiscordIpcTransport _transport;
+  final DiscordCoverService? coverService;
   final bool _isPlatformSupported;
   final DiscordReconnectPolicy reconnectPolicy;
   final DateTime Function() _clock;
@@ -122,6 +159,7 @@ final class DiscordRpcService implements DiscordRpcController {
   final StreamController<DiscordRpcSnapshot> _snapshotController =
       StreamController<DiscordRpcSnapshot>.broadcast();
   final DiscordIpcFrameDecoder _decoder = DiscordIpcFrameDecoder();
+  StreamSubscription<void>? _coverChangesSub;
 
   late DiscordRpcSnapshot _snapshot;
   String? _clientId;
@@ -139,6 +177,7 @@ final class DiscordRpcService implements DiscordRpcController {
   String? _lastSentTrackTitle;
   String? _lastSentTrackArtist;
   String? _lastSentTrackAlbum;
+  String? _lastSentLargeImageKey;
   bool? _lastSentIsPlaying;
   int? _lastSentDurationMs;
   DiscordActivityType? _lastSentActivityType;
@@ -377,6 +416,7 @@ final class DiscordRpcService implements DiscordRpcController {
     if (_disposed) {
       return;
     }
+    await _coverChangesSub?.cancel();
     await _disconnectAndStopTimers(
       clearRemoteActivity: true,
       nextStatus: DiscordRpcStatus.disabled,
@@ -386,15 +426,59 @@ final class DiscordRpcService implements DiscordRpcController {
     await _snapshotController.close();
   }
 
+  DiscordCoverResolution _resolveCoverForTrack(AudioTrack track) {
+    final DiscordCoverService? service = coverService;
+    if (service == null) {
+      return const DiscordCoverResolution(
+        largeImageKey: DiscordActivityBuilder.defaultLargeImageKey,
+        source: DiscordCoverSource.fallback,
+      );
+    }
+    return service.resolveSync(
+      albumTitle: track.album,
+      artist: track.effectiveAlbumArtist,
+    );
+  }
+
+  Future<void> _lookupCoverAsyncAndRepush(AudioTrack track) async {
+    final DiscordCoverService? service = coverService;
+    if (_disposed ||
+        service == null ||
+        !service.archiveLookupEnabled ||
+        track.album.trim().isEmpty) {
+      return;
+    }
+
+    final DiscordCoverResolution lookedUp = await service.resolveAndLookup(
+      albumTitle: track.album,
+      artist: track.effectiveAlbumArtist,
+    );
+    if (_disposed || lookedUp.isFallback) {
+      return;
+    }
+
+    final PlaybackSnapshot? latest = _latestPlayback;
+    if (latest != null &&
+        latest.isPlaying &&
+        latest.track != null &&
+        latest.track!.album == track.album &&
+        _snapshot.status == DiscordRpcStatus.connected &&
+        _lastSentLargeImageKey != lookedUp.largeImageKey) {
+      await _sendActivityForPlayback(latest);
+    }
+  }
+
   bool _shouldPushUpdate(PlaybackSnapshot playback) {
     final AudioTrack? track = playback.track;
     if (track == null) {
       return false;
     }
+    final DiscordCoverResolution cover = _resolveCoverForTrack(track);
     if (_lastSentTrackId != track.id ||
         _lastSentTrackTitle != track.title ||
         _lastSentTrackArtist != track.artist ||
         _lastSentTrackAlbum != track.album ||
+        _lastSentLargeImageKey != cover.largeImageKey ||
         _lastSentIsPlaying != playback.isPlaying ||
         _lastSentDurationMs != playback.durationMs ||
         _lastSentActivityType != _activeActivityType) {
@@ -603,6 +687,7 @@ final class DiscordRpcService implements DiscordRpcController {
 
     try {
       final DateTime now = _clock();
+      final DiscordCoverResolution cover = _resolveCoverForTrack(track);
       final DiscordActivityPayload payload = DiscordActivityBuilder.fromPlayback(
         track: track,
         isPlaying: playback.isPlaying,
@@ -610,6 +695,7 @@ final class DiscordRpcService implements DiscordRpcController {
         durationMs: playback.durationMs,
         nowUtc: now,
         activityType: _activeActivityType,
+        largeImageKey: cover.largeImageKey,
       );
 
       final String nonce = _nextNonce('activity');
@@ -629,6 +715,7 @@ final class DiscordRpcService implements DiscordRpcController {
       _lastSentTrackTitle = track.title;
       _lastSentTrackArtist = track.artist;
       _lastSentTrackAlbum = track.album;
+      _lastSentLargeImageKey = cover.largeImageKey;
       _lastSentIsPlaying = playback.isPlaying;
       _lastSentDurationMs = playback.durationMs;
       _lastSentActivityType = _activeActivityType;
@@ -637,9 +724,17 @@ final class DiscordRpcService implements DiscordRpcController {
 
       _emit(
         _snapshot.copyWith(
+          activeLargeImageKey: cover.largeImageKey,
+          activeCoverSource: cover.source,
           lastEventMessage: 'Synced presence: ${track.title}',
         ),
       );
+
+      if (cover.isFallback &&
+          coverService != null &&
+          coverService!.archiveLookupEnabled) {
+        unawaited(_lookupCoverAsyncAndRepush(track));
+      }
     } catch (_) {
       await _handleConnectionDrop('Pipe write failed during SET_ACTIVITY.');
     }
@@ -729,6 +824,7 @@ final class DiscordRpcService implements DiscordRpcController {
     _lastSentTrackTitle = null;
     _lastSentTrackArtist = null;
     _lastSentTrackAlbum = null;
+    _lastSentLargeImageKey = null;
     _lastSentIsPlaying = null;
     _lastSentDurationMs = null;
     _lastSentActivityType = null;

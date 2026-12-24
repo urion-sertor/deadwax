@@ -99,6 +99,7 @@ final class DeadwaxTokens {
   static const String monoFontFamily = 'JetBrains Mono';
   static const String caprasimoFontFamily = 'Caprasimo';
   static const String ibmPlexMonoFontFamily = 'IBM Plex Mono';
+  static const String jostFontFamily = 'Jost';
 
   static const TextStyle monoBase = TextStyle(
     fontFamily: monoFontFamily,

@@ -23,6 +23,7 @@ class ShelfView extends StatelessWidget {
     required this.onSelectAlbum,
     required this.onPlayAlbum,
     required this.onAddMusicFolder,
+    this.artisanalSkinsEnabled = true,
     super.key,
   });
 
@@ -35,6 +36,7 @@ class ShelfView extends StatelessWidget {
   final ValueChanged<Album> onSelectAlbum;
   final ValueChanged<Album> onPlayAlbum;
   final VoidCallback onAddMusicFolder;
+  final bool artisanalSkinsEnabled;
 
   @override
   Widget build(BuildContext context) {
@@ -135,6 +137,7 @@ class ShelfView extends StatelessWidget {
                           key: ValueKey<String>('shelf-album-${album.id}'),
                           album: album,
                           isPlayingAlbum: album.id == activeAlbumId,
+                          artisanalSkinsEnabled: artisanalSkinsEnabled,
                           tokens: tokens,
                           strings: strings,
                           onTap: () => onSelectAlbum(album),
@@ -158,6 +161,7 @@ class _ShelfAlbumPiece extends StatefulWidget {
   const _ShelfAlbumPiece({
     required this.album,
     required this.isPlayingAlbum,
+    required this.artisanalSkinsEnabled,
     required this.tokens,
     required this.strings,
     required this.onTap,
@@ -167,6 +171,7 @@ class _ShelfAlbumPiece extends StatefulWidget {
 
   final Album album;
   final bool isPlayingAlbum;
+  final bool artisanalSkinsEnabled;
   final DeadwaxTokens tokens;
   final AppStrings strings;
   final VoidCallback onTap;
@@ -186,6 +191,7 @@ class _ShelfAlbumPieceState extends State<_ShelfAlbumPiece> {
     final AppStrings strings = widget.strings;
     final bool hasArtisanalSkin = ThemeEngine.activeSpecForAlbum(
       album,
+      artisanalSkinsEnabled: widget.artisanalSkinsEnabled,
     ).id.isArtisanal;
     final String artistLine = album.artist.trim().isNotEmpty
         ? album.artist.trim()

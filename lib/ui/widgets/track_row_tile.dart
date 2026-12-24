@@ -146,7 +146,10 @@ class _TrackRowTileState extends State<TrackRowTile> {
     final AppStrings strings = widget.strings;
     final bool unavailable = !track.isAvailable;
     final String numberLabel = widget.displayNumber.toString().padLeft(2, '0');
-    final String? subtitle = _buildSubtitle();
+    final ParsedTrackTitle parsedTitle = TitleFeaturingParser.parse(
+      track.title,
+    );
+    final String? subtitle = _buildSubtitle(parsedTitle);
     final bool hasLrc =
         track.lyricsPath != null && track.lyricsPath!.trim().isNotEmpty;
 
@@ -209,7 +212,7 @@ class _TrackRowTileState extends State<TrackRowTile> {
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
                       Text(
-                        track.title,
+                        parsedTitle.cleanTitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: tokens.ui(
@@ -352,26 +355,35 @@ class _TrackRowTileState extends State<TrackRowTile> {
     );
   }
 
-  String? _buildSubtitle() {
+  String? _buildSubtitle(ParsedTrackTitle parsedTitle) {
     final AudioTrack track = widget.track;
     final String cleanArtist = track.artist.trim();
     final String cleanAlbum = track.album.trim();
     if (widget.showAlbumSubtitle) {
+      final String artistWithFeat = TitleFeaturingParser.formatArtistLine(
+        artist: cleanArtist,
+        featuredArtists: parsedTitle.featuredArtists,
+      );
       final List<String> parts = <String>[
-        if (cleanArtist.isNotEmpty) cleanArtist,
+        if (artistWithFeat.isNotEmpty) artistWithFeat,
         if (cleanAlbum.isNotEmpty) cleanAlbum,
       ];
       return parts.isEmpty ? null : parts.join(' — ');
     }
-    if (cleanArtist.isEmpty) {
-      return null;
-    }
-    if (widget.albumArtistContext != null &&
+    final bool matchesAlbumArtist =
+        widget.albumArtistContext != null &&
+        cleanArtist.isNotEmpty &&
         cleanArtist.toLowerCase() ==
-            widget.albumArtistContext!.trim().toLowerCase()) {
-      return null;
+            widget.albumArtistContext!.trim().toLowerCase();
+    if (matchesAlbumArtist || cleanArtist.isEmpty) {
+      return parsedTitle.hasFeaturing
+          ? 'feat. ${parsedTitle.featuredArtists!}'
+          : null;
     }
-    return cleanArtist;
+    return TitleFeaturingParser.formatArtistLine(
+      artist: cleanArtist,
+      featuredArtists: parsedTitle.featuredArtists,
+    );
   }
 }
 

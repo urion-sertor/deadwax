@@ -375,42 +375,51 @@ class _DesktopTransportBarState extends State<DesktopTransportBar> {
                       ),
                       const SizedBox(width: 12),
                       Expanded(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            Text(
-                              track?.title ?? strings.noTrackLoaded,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: tokens.ui(
-                                size: 13.5,
-                                weight: FontWeight.w600,
-                                color: track != null
-                                    ? tokens.inkPrimary
-                                    : tokens.inkMuted,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              track != null
-                                  ? <String>[
-                                      if (track.artist.trim().isNotEmpty)
-                                        track.artist.trim()
-                                      else
-                                        strings.unknownArtist,
-                                      if (track.album.trim().isNotEmpty)
-                                        track.album.trim(),
-                                    ].join(' · ')
-                                  : strings.selectLocalTrackHint,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: tokens.ui(
-                                size: 12,
-                                color: tokens.inkSecondary,
-                              ),
-                            ),
-                          ],
+                        child: Builder(
+                          builder: (BuildContext _) {
+                            final ParsedTrackTitle? parsed = track != null
+                                ? TitleFeaturingParser.parse(track.title)
+                                : null;
+                            final String subtitleText = track != null
+                                ? <String>[
+                                    TitleFeaturingParser.formatArtistLine(
+                                      artist: track.artist,
+                                      featuredArtists: parsed?.featuredArtists,
+                                      fallbackArtist: strings.unknownArtist,
+                                    ),
+                                    if (track.album.trim().isNotEmpty)
+                                      track.album.trim(),
+                                  ].join(' · ')
+                                : strings.selectLocalTrackHint;
+                            return Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                Text(
+                                  parsed?.cleanTitle ?? strings.noTrackLoaded,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: tokens.ui(
+                                    size: 13.5,
+                                    weight: FontWeight.w600,
+                                    color: track != null
+                                        ? tokens.inkPrimary
+                                        : tokens.inkMuted,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  subtitleText,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: tokens.ui(
+                                    size: 12,
+                                    color: tokens.inkSecondary,
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -832,32 +841,40 @@ class MobileMiniPlayerBar extends StatelessWidget {
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            track.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: tokens.ui(
-                              size: 13.5,
-                              weight: FontWeight.w600,
-                              color: tokens.inkPrimary,
-                            ),
-                          ),
-                          Text(
-                            track.artist.trim().isNotEmpty
-                                ? track.artist.trim()
-                                : strings.unknownArtist,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: tokens.ui(
-                              size: 11.5,
-                              color: tokens.inkSecondary,
-                            ),
-                          ),
-                        ],
+                      child: Builder(
+                        builder: (BuildContext _) {
+                          final ParsedTrackTitle parsed =
+                              TitleFeaturingParser.parse(track.title);
+                          return Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Text(
+                                parsed.cleanTitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: tokens.ui(
+                                  size: 13.5,
+                                  weight: FontWeight.w600,
+                                  color: tokens.inkPrimary,
+                                ),
+                              ),
+                              Text(
+                                TitleFeaturingParser.formatArtistLine(
+                                  artist: track.artist,
+                                  featuredArtists: parsed.featuredArtists,
+                                  fallbackArtist: strings.unknownArtist,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: tokens.ui(
+                                  size: 11.5,
+                                  color: tokens.inkSecondary,
+                                ),
+                              ),
+                            ],
+                          );
+                        },
                       ),
                     ),
                     Icon(

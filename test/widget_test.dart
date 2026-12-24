@@ -6,6 +6,7 @@ import 'package:deadwax/main.dart';
 import 'package:deadwax/services/services.dart';
 import 'package:deadwax/ui/widgets/transport_bars.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide RepeatMode;
 
@@ -335,8 +336,9 @@ void main() {
 
       expect(find.text('DISC 1/2'), findsOneWidget);
       expect(find.text('DISC 2/2'), findsOneWidget);
+      expect(find.text('Hero'), findsOneWidget);
       expect(
-        find.text('Hero (feat. Mick Jones, Paul Simonon & Diplo)'),
+        find.text('feat. Mick Jones, Paul Simonon & Diplo'),
         findsOneWidget,
       );
 
@@ -442,9 +444,7 @@ void main() {
 
       // Scroll to Track 2, open its `...` menu, and tap "Añadir a la cola" so
       // BOTH `SIGUIENTE EN LA COLA` and `SIGUIENTE DESDE` are populated at 360px.
-      final Finder heroRow = find.text(
-        'Hero (feat. Mick Jones, Paul Simonon & Diplo)',
-      );
+      final Finder heroRow = find.text('Hero');
       await tester.scrollUntilVisible(
         heroRow,
         200,
@@ -461,9 +461,13 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
 
-      // Expand Now Playing via mini-player and open Spanish Queue sheet at 360px.
+      // Expand Now Playing via mini-player and verify PISTAS is never shown on
+      // Android (even on multi-disc albums), then open Spanish Queue sheet.
       await tester.tap(find.byType(MobileMiniPlayerBar));
       await tester.pumpAndSettle();
+
+      expect(find.text('PISTAS'), findsNothing);
+      expect(find.text('TRACKLIST'), findsNothing);
 
       await tester.tap(find.byKey(const Key('mobile-open-queue-sheet-button')));
       await tester.pumpAndSettle();
@@ -541,9 +545,7 @@ void main() {
 
       // Swipe Track 2 Left -> Right to add it to SIGUIENTE EN LA COLA without
       // removing the row from the album!
-      final Finder heroRow = find.text(
-        'Hero (feat. Mick Jones, Paul Simonon & Diplo)',
-      );
+      final Finder heroRow = find.text('Hero');
       await tester.scrollUntilVisible(
         heroRow,
         200,
@@ -567,9 +569,7 @@ void main() {
       expect(find.text('SIGUIENTE EN LA COLA · 1'), findsOneWidget);
 
       // Swipe queued row Right -> Left inside Queue to remove it!
-      final Finder queuedHero = find.text(
-        'Hero (feat. Mick Jones, Paul Simonon & Diplo)',
-      );
+      final Finder queuedHero = find.text('Hero');
       await tester.drag(queuedHero.first, const Offset(-280, 0));
       await tester.pumpAndSettle();
       expect(coordinator.state.queue.userQueueEntries, isEmpty);
@@ -682,9 +682,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final Finder heroTrack = find.text(
-        'Hero (feat. Mick Jones, Paul Simonon & Diplo)',
-      );
+      final Finder heroTrack = find.text('Hero');
 
       // Double-click detection uses the real wall clock, so let real time pass
       // between logically separate clicks (tester.pump only advances fake time).
@@ -719,6 +717,249 @@ void main() {
         coordinator.state.playback.track?.title,
         equals('Hero (feat. Mick Jones, Paul Simonon & Diplo)'),
       );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'S-05 Endless CUE chapters, global/per-album skin overrides, and Discord covers work across Desktop and Mobile without overflow',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1280, 720);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final Album endlessAlbum = Album(
+        id: 'frank-ocean::endless',
+        catalogNumber: 'DW-001',
+        title: 'Endless',
+        artist: 'Frank Ocean',
+        year: 2016,
+        genre: 'R&B/Soul',
+        folderPath: '/music/Endless',
+        totalDiscs: 1,
+        resolvedSkinId: AlbumSkinId.endless,
+        discs: <DiscGroup>[
+          DiscGroup(
+            discNumber: 1,
+            tracks: const <AudioTrack>[
+              AudioTrack(
+                id: '/music/Endless/endless.mp3#ch-01-28000',
+                filePath: '/music/Endless/endless.mp3',
+                title: 'Device Control',
+                artist: 'Frank Ocean',
+                album: 'Endless',
+                trackNumber: 1,
+                totalTracks: 2,
+                durationMs: 23000,
+                chapterStartMs: 28000,
+                chapterEndMs: 51000,
+                cueSheetPath: '/music/Endless/Endless.cue',
+              ),
+              AudioTrack(
+                id: '/music/Endless/endless.mp3#ch-02-51000',
+                filePath: '/music/Endless/endless.mp3',
+                title: 'At Your Best (You Are Love)',
+                artist: 'Frank Ocean',
+                album: 'Endless',
+                trackNumber: 2,
+                totalTracks: 2,
+                durationMs: 320000,
+                chapterStartMs: 51000,
+                chapterEndMs: 371000,
+                cueSheetPath: '/music/Endless/Endless.cue',
+              ),
+            ],
+          ),
+        ],
+      );
+
+      final _FakeAudioController audio = _FakeAudioController();
+      final _FakeDiscordController discord = _FakeDiscordController(
+        supported: true,
+      );
+      final DiscordCoverService coverService = DiscordCoverService(
+        storageDirectory: tempDir,
+        seedCoverFilePaths: const <String>[],
+        archiveFetcher:
+            ({required String albumTitle, required String artist}) async =>
+                'https://coverartarchive.org/release/example/front-500.jpg',
+      );
+      await tester.runAsync(coverService.initialize);
+      final SettingsStorageService storage = SettingsStorageService(
+        storageDirectory: tempDir,
+      );
+      final LibraryScannerService scanner = LibraryScannerService(
+        indexStore: LibraryIndexStore(storageDirectory: tempDir),
+      );
+      final PlaybackCoordinator coordinator = PlaybackCoordinator(
+        audioController: audio,
+        discordController: discord,
+        scannerService: scanner,
+        storageService: storage,
+        trackExistsChecker: (_) async => true,
+      );
+
+      await tester.pumpWidget(
+        DeadwaxApp(
+          coordinator: coordinator,
+          audioController: audio,
+          discordController: discord,
+          discordCoverService: coverService,
+          scannerService: scanner,
+          storageService: storage,
+          trayService: DesktopTrayService(isSupportedPlatform: false),
+          androidStorageService: AndroidStorageService(
+            isAndroidPlatform: false,
+          ),
+          initialSettings: AppSettings.defaults(),
+          initialLibrary: LibrarySnapshot(
+            rootFolders: const <String>['/music'],
+            albums: <Album>[endlessAlbum],
+            scannedAtMs: 1700000000000,
+          ),
+          systemLocale: AppLocale.es,
+          isDesktopPlatform: true,
+          onPickMusicDirectory: () async => null,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Open Endless album -> play -> open SONANDO -> click chapter 2 segment.
+      await tester.tap(
+        find.byKey(const ValueKey<String>('shelf-album-frank-ocean::endless')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('endless-detail-accent')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('album-play-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('nav-now-playing')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('endless-stream-artifact')), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey<String>('endless-chapter-segment-1')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        coordinator.state.playback.track?.title,
+        equals('At Your Best (You Are Love)'),
+      );
+
+      // Settings: verify global skins toggle, dynamic closeToTray label,
+      // global keyboard shortcuts after clicking controls, and persistent
+      // custom Discord cover URL (without Cover Art Archive toggle).
+      await tester.tap(find.byKey(const Key('nav-settings')));
+      await tester.pumpAndSettle();
+
+      final Finder globalSkinsSwitch = find.byKey(
+        const Key('global-artisanal-skins-switch'),
+      );
+      await tester.scrollUntilVisible(
+        globalSkinsSwitch,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(globalSkinsSwitch);
+      await tester.pumpAndSettle();
+
+      // Verify dynamic closeToTray label flips clearly when toggled off.
+      final Finder closeToTraySwitch = find.byKey(
+        const Key('close-to-tray-switch'),
+      );
+      await tester.scrollUntilVisible(
+        closeToTraySwitch,
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Pulsar X minimiza a la bandeja del sistema'),
+        findsOneWidget,
+      );
+      await tester.tap(closeToTraySwitch);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Pulsar X cierra completamente la aplicación'),
+        findsOneWidget,
+      );
+
+      // Even after clicking switches/buttons, global Space still toggles
+      // Play/Pause cleanly instead of getting swallowed by widget focus.
+      expect(coordinator.state.playback.isPlaying, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      expect(coordinator.state.playback.isPlaying, isFalse);
+      expect(
+        find.text('Pulsar X cierra completamente la aplicación'),
+        findsOneWidget,
+      );
+
+      // Cover Art Archive toggle was removed in favor of persistent manual URLs.
+      expect(
+        find.byKey(const Key('discord-cover-lookup-switch')),
+        findsNothing,
+      );
+
+      final Finder coverInput = find.byKey(
+        const ValueKey<String>('discord-cover-input-frank-ocean::endless'),
+      );
+      await tester.scrollUntilVisible(
+        coverInput,
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        coverInput,
+        'https://cdn.example.com/endless.jpg',
+      );
+      await tester.tap(
+        find.byKey(
+          const ValueKey<String>('discord-cover-save-frank-ocean::endless'),
+        ),
+      );
+      // Flush chained real dart:io writes (exists -> writeAsBytes -> rename)
+      // triggered from inside the FakeAsync test zone.
+      for (int i = 0;
+          i < 10 && !coverService.manualCoversFile.existsSync();
+          i++) {
+        await tester.pump();
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 30)),
+        );
+      }
+      await tester.pumpAndSettle();
+
+      expect(
+        coverService
+            .resolveSync(
+              albumId: 'frank-ocean::endless',
+              albumTitle: 'Endless',
+              artist: 'Frank Ocean',
+            )
+            .largeImageKey,
+        equals('https://cdn.example.com/endless.jpg'),
+      );
+
+      // Reload a fresh cover service from disk to verify persistence across restarts.
+      final DiscordCoverService reloadedCoverService = DiscordCoverService(
+        storageDirectory: tempDir,
+        seedCoverFilePaths: const <String>[],
+      );
+      await tester.runAsync(reloadedCoverService.initialize);
+      expect(
+        reloadedCoverService
+            .resolveSync(
+              albumId: 'frank-ocean::endless',
+              albumTitle: 'Endless',
+              artist: 'Frank Ocean',
+            )
+            .largeImageKey,
+        equals('https://cdn.example.com/endless.jpg'),
+      );
+      await tester.runAsync(reloadedCoverService.dispose);
       expect(tester.takeException(), isNull);
     },
   );

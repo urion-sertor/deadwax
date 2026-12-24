@@ -8,6 +8,7 @@ import '../theme/deadwax_tokens.dart';
 import '../themes/theme_engine.dart';
 import '../widgets/album_artwork_view.dart';
 import '../widgets/liner_notes_panel.dart';
+import '../widgets/marquee_text.dart';
 import '../widgets/smooth_scroll_area.dart';
 import '../widgets/synced_lyrics_panel.dart';
 import '../widgets/track_row_tile.dart';
@@ -52,11 +53,13 @@ class DesktopNowPlayingView extends StatefulWidget {
     required this.onRemoveQueueAt,
     required this.onClearUserQueue,
     this.playbackListenable,
+    this.artisanalSkinsEnabled = true,
     super.key,
   });
 
   final PlaybackSnapshot playback;
   final ValueListenable<PlaybackSnapshot>? playbackListenable;
+  final bool artisanalSkinsEnabled;
   final PlaybackQueueState queue;
   final Album? activeAlbum;
   final LrcDocument? activeLyrics;
@@ -108,7 +111,10 @@ class _DesktopNowPlayingViewState extends State<DesktopNowPlayingView> {
   @override
   Widget build(BuildContext context) {
     final Album? activeAlbum = widget.activeAlbum;
-    final AlbumSkinSpec skin = ThemeEngine.activeSpecForAlbum(activeAlbum);
+    final AlbumSkinSpec skin = ThemeEngine.activeSpecForAlbum(
+      activeAlbum,
+      artisanalSkinsEnabled: widget.artisanalSkinsEnabled,
+    );
     final AlbumThemeTokens themeTokens = skin.resolveTokens(
       coreMode: widget.tokens.mode,
     );
@@ -307,8 +313,12 @@ class _DesktopNowPlayingViewState extends State<DesktopNowPlayingView> {
                                   const SizedBox(height: 10),
                                 ],
                                 Text(
-                                  track?.title ?? strings.noTrackLoaded,
-                                  maxLines: 3,
+                                  track != null
+                                      ? TitleFeaturingParser.parse(
+                                          track.title,
+                                        ).cleanTitle
+                                      : strings.noTrackLoaded,
+                                  maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                   style: tokens.display(
                                     size: 28,
@@ -318,13 +328,18 @@ class _DesktopNowPlayingViewState extends State<DesktopNowPlayingView> {
                                 const SizedBox(height: 8),
                                 if (track != null)
                                   Text(
-                                    track.artist.trim().isNotEmpty
-                                        ? track.artist.trim()
-                                        : strings.unknownArtist,
+                                    TitleFeaturingParser.formatArtistLine(
+                                      artist: track.artist,
+                                      featuredArtists:
+                                          TitleFeaturingParser.parse(
+                                            track.title,
+                                          ).featuredArtists,
+                                      fallbackArtist: strings.unknownArtist,
+                                    ),
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                     style: tokens.ui(
-                                      size: 16,
+                                      size: 15.5,
                                       weight: FontWeight.w500,
                                       color: tokens.inkSecondary,
                                     ),
@@ -375,8 +390,12 @@ class _DesktopNowPlayingViewState extends State<DesktopNowPlayingView> {
                         ),
                         const SizedBox(height: 18),
                         Text(
-                          track?.title ?? strings.noTrackLoaded,
-                          maxLines: 3,
+                          track != null
+                              ? TitleFeaturingParser.parse(
+                                  track.title,
+                                ).cleanTitle
+                              : strings.noTrackLoaded,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: tokens.display(
                             size: 24,
@@ -386,11 +405,17 @@ class _DesktopNowPlayingViewState extends State<DesktopNowPlayingView> {
                         const SizedBox(height: 6),
                         if (track != null)
                           Text(
-                            track.artist.trim().isNotEmpty
-                                ? track.artist.trim()
-                                : strings.unknownArtist,
+                            TitleFeaturingParser.formatArtistLine(
+                              artist: track.artist,
+                              featuredArtists: TitleFeaturingParser.parse(
+                                track.title,
+                              ).featuredArtists,
+                              fallbackArtist: strings.unknownArtist,
+                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                             style: tokens.ui(
-                              size: 15,
+                              size: 14.5,
                               weight: FontWeight.w500,
                               color: tokens.inkSecondary,
                             ),
@@ -472,8 +497,10 @@ class _DesktopNowPlayingViewState extends State<DesktopNowPlayingView> {
                 ),
                 const SizedBox(height: 16),
                 Text(
-                  track?.title ?? strings.noTrackLoaded,
-                  maxLines: 3,
+                  track != null
+                      ? TitleFeaturingParser.parse(track.title).cleanTitle
+                      : strings.noTrackLoaded,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: tokens.display(
                     size: 22,
@@ -483,9 +510,13 @@ class _DesktopNowPlayingViewState extends State<DesktopNowPlayingView> {
                 const SizedBox(height: 7),
                 if (track != null) ...<Widget>[
                   Text(
-                    track.artist.trim().isNotEmpty
-                        ? track.artist.trim()
-                        : strings.unknownArtist,
+                    TitleFeaturingParser.formatArtistLine(
+                      artist: track.artist,
+                      featuredArtists: TitleFeaturingParser.parse(
+                        track.title,
+                      ).featuredArtists,
+                      fallbackArtist: strings.unknownArtist,
+                    ),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: tokens.ui(
@@ -649,6 +680,9 @@ class _DesktopNowPlayingViewState extends State<DesktopNowPlayingView> {
                   widget.onSetSidePanelOpen(true);
                 }
               : null,
+          onSelectChapterIndex: activeAlbum != null
+              ? widget.onPlayAlbumTrackAt
+              : null,
         ),
       );
       if (artifact == null) {
@@ -661,7 +695,9 @@ class _DesktopNowPlayingViewState extends State<DesktopNowPlayingView> {
     }
 
     final ValueListenable<PlaybackSnapshot>? live = widget.playbackListenable;
-    if (live != null && skin.id == AlbumSkinId.nostalgiaUltra) {
+    if (live != null &&
+        (skin.id == AlbumSkinId.nostalgiaUltra ||
+            skin.id == AlbumSkinId.endless)) {
       return ValueListenableBuilder<PlaybackSnapshot>(
         valueListenable: live,
         builder: (BuildContext _, PlaybackSnapshot snap, Widget? _) =>
@@ -882,7 +918,7 @@ class MobileNowPlayingScreen extends StatefulWidget {
     required this.onRemoveQueueAt,
     required this.onClearUserQueue,
     required this.onAddToQueue,
-    this.onPlayAlbumTrackAt,
+    this.artisanalSkinsEnabled = true,
     super.key,
   });
 
@@ -905,7 +941,7 @@ class MobileNowPlayingScreen extends StatefulWidget {
   final ValueChanged<int> onRemoveQueueAt;
   final VoidCallback onClearUserQueue;
   final ValueChanged<AudioTrack> onAddToQueue;
-  final void Function(Album album, int trackIndex)? onPlayAlbumTrackAt;
+  final bool artisanalSkinsEnabled;
 
   @override
   State<MobileNowPlayingScreen> createState() => _MobileNowPlayingScreenState();
@@ -936,13 +972,17 @@ class _MobileNowPlayingScreenState extends State<MobileNowPlayingScreen> {
     return ThemeEngine.resolveTokensForAlbum(
       source.activeAlbum,
       coreMode: source.tokens.mode,
+      artisanalSkinsEnabled: source.artisanalSkinsEnabled,
     ).tokens;
   }
 
   @override
   Widget build(BuildContext context) {
     final Album? activeAlbum = widget.activeAlbum;
-    final AlbumSkinSpec skin = ThemeEngine.activeSpecForAlbum(activeAlbum);
+    final AlbumSkinSpec skin = ThemeEngine.activeSpecForAlbum(
+      activeAlbum,
+      artisanalSkinsEnabled: widget.artisanalSkinsEnabled,
+    );
     final AlbumThemeTokens themeTokens = skin.resolveTokens(
       coreMode: widget.tokens.mode,
     );
@@ -1011,52 +1051,89 @@ class _MobileNowPlayingScreenState extends State<MobileNowPlayingScreen> {
                 ),
               ),
               Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 22,
-                    vertical: 10,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 340),
-                          child: AlbumArtworkView(
-                            tokens: tokens,
-                            artworkPath: coverPath,
-                            catalogNumber: activeAlbum?.catalogNumber,
-                            title: track?.album,
+                child: LayoutBuilder(
+                  builder: (BuildContext context, BoxConstraints constraints) {
+                    final ParsedTrackTitle? parsed = track != null
+                        ? TitleFeaturingParser.parse(track.title)
+                        : null;
+                    final String displayTitle =
+                        parsed?.cleanTitle ?? strings.noTrackLoaded;
+                    final String displaySubtitle = track != null
+                        ? TitleFeaturingParser.formatArtistLine(
+                            artist: track.artist,
+                            featuredArtists: parsed?.featuredArtists,
+                            fallbackArtist: strings.unknownArtist,
+                          )
+                        : strings.selectLocalTrackHint;
+
+                    // Keep cover at full generous width (`<= 340`) on every
+                    // normal Android screen without shrinking for long titles.
+                    // Only scale down gracefully on tiny/split-screen heights.
+                    final double maxWidthCover = (constraints.maxWidth - 44)
+                        .clamp(180.0, 340.0);
+                    final double maxHeightCover = (constraints.maxHeight - 250)
+                        .clamp(180.0, 340.0);
+                    final double coverSize = math.min(
+                      maxWidthCover,
+                      maxHeightCover,
+                    );
+                    final bool showEndlessMobileStrip =
+                        activeAlbum != null &&
+                        activeAlbum.trackCount > 1 &&
+                        (skin.id == AlbumSkinId.endless ||
+                            activeAlbum.isSingleFileCueAlbum) &&
+                        (constraints.maxHeight - coverSize) >= 278;
+
+                    return SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 22,
+                        vertical: 10,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          Center(
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: coverSize,
+                              ),
+                              child: AlbumArtworkView(
+                                tokens: tokens,
+                                artworkPath: coverPath,
+                                catalogNumber: activeAlbum?.catalogNumber,
+                                title: track?.album,
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                      const SizedBox(height: 24),
-                      Text(
-                        track?.title ?? strings.noTrackLoaded,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: tokens.display(
-                          size: 22,
-                          height: 1.18,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        track != null
-                            ? <String>[
-                                if (track.artist.trim().isNotEmpty)
-                                  track.artist.trim()
-                                else
-                                  strings.unknownArtist,
-                                if (track.album.trim().isNotEmpty)
-                                  track.album.trim(),
-                              ].join(' · ')
-                            : strings.selectLocalTrackHint,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: tokens.ui(size: 14, color: tokens.inkSecondary),
-                      ),
-                      const SizedBox(height: 20),
+                          const SizedBox(height: 22),
+                          MarqueeText(
+                            text: displayTitle,
+                            style: tokens.display(
+                              size: 22,
+                              height: 1.2,
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                          MarqueeText(
+                            text: displaySubtitle,
+                            style: tokens.ui(
+                              size: 14,
+                              color: tokens.inkSecondary,
+                              height: 1.3,
+                            ),
+                          ),
+                          if (showEndlessMobileStrip) ...<Widget>[
+                            const SizedBox(height: 12),
+                            EndlessMobileChapterStrip(
+                              album: activeAlbum,
+                              activeTrack: track,
+                              playback: playback,
+                              tokens: tokens,
+                              strings: strings,
+                            ),
+                            const SizedBox(height: 8),
+                          ] else
+                            const SizedBox(height: 18),
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 6),
                         child: SizedBox(
@@ -1212,6 +1289,8 @@ class _MobileNowPlayingScreenState extends State<MobileNowPlayingScreen> {
                       ),
                     ],
                   ),
+                );
+                  },
                 ),
               ),
               Container(height: 1, color: tokens.borderHairline),
@@ -1223,16 +1302,6 @@ class _MobileNowPlayingScreenState extends State<MobileNowPlayingScreen> {
                 ),
                 child: Row(
                   children: <Widget>[
-                    if (activeAlbum != null && activeAlbum.isMultiDisc) ...<Widget>[
-                      Expanded(
-                        child: _MobileSheetButton(
-                          label: strings.tabTracklist,
-                          tokens: tokens,
-                          onTap: () => _openDiscTracklistSheet(context),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                    ],
                     Expanded(
                       child: _MobileSheetButton(
                         label: strings.tabLyricsShort,
@@ -1312,131 +1381,6 @@ class _MobileNowPlayingScreenState extends State<MobileNowPlayingScreen> {
             tokens: liveTokens,
             strings: live.strings,
           ),
-    );
-  }
-
-  void _openDiscTracklistSheet(BuildContext context, {int? initialDisc}) {
-    int? filterDisc = initialDisc;
-    _openBottomSheet(
-      context,
-      title: widget.strings.tabTracklist,
-      builder: (MobileNowPlayingScreen live, DeadwaxTokens liveTokens) {
-        final Album? album = live.activeAlbum;
-        if (album == null) {
-          return const SizedBox.shrink();
-        }
-        final List<AudioTrack> flat = album.tracks;
-        final Map<String, int> idxById = <String, int>{
-          for (int i = 0; i < flat.length; i++) flat[i].id: i,
-        };
-        final AudioTrack? activeTrack =
-            live.playback.track ?? live.queue.currentTrack;
-
-        return StatefulBuilder(
-          builder: (BuildContext _, StateSetter setSheetState) {
-            final List<DiscGroup> discs = filterDisc == null
-                ? album.discs
-                : album.discs
-                      .where((DiscGroup d) => d.discNumber == filterDisc)
-                      .toList();
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                if (album.isMultiDisc)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      border: Border(
-                        bottom: BorderSide(color: liveTokens.borderHairline),
-                      ),
-                    ),
-                    child: Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: <Widget>[
-                        _NowPlayingDiscPill(
-                          label: live.strings.allDiscsLabel,
-                          isSelected: filterDisc == null,
-                          tokens: liveTokens,
-                          onTap: () => setSheetState(() => filterDisc = null),
-                        ),
-                        for (final DiscGroup disc in album.discs)
-                          _NowPlayingDiscPill(
-                            label:
-                                '${live.strings.formatDiscLabel(disc.discNumber)} (${disc.trackCount})',
-                            isSelected: filterDisc == disc.discNumber,
-                            tokens: liveTokens,
-                            onTap: () => setSheetState(
-                              () => filterDisc = disc.discNumber,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                Expanded(
-                  child: ListView(
-                    padding: const EdgeInsets.only(bottom: 24),
-                    children: <Widget>[
-                      for (final DiscGroup disc in discs) ...<Widget>[
-                        if (album.isMultiDisc)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 8,
-                            ),
-                            decoration: BoxDecoration(
-                              color: liveTokens.bgCanvas,
-                              border: Border(
-                                bottom: BorderSide(
-                                  color: liveTokens.borderHairline,
-                                ),
-                              ),
-                            ),
-                            child: Text(
-                              live.strings.formatDiscFraction(
-                                disc.discNumber,
-                                album.totalDiscs,
-                              ),
-                              style: liveTokens.mono(
-                                size: 10.5,
-                                weight: FontWeight.w600,
-                                color: liveTokens.inkPrimary,
-                                letterSpacing: 1.0,
-                              ),
-                            ),
-                          ),
-                        for (int i = 0; i < disc.tracks.length; i++)
-                          TrackRowTile(
-                            track: disc.tracks[i],
-                            displayNumber:
-                                disc.tracks[i].trackNumber ?? (i + 1),
-                            isActive: disc.tracks[i].id == activeTrack?.id,
-                            isPlaying:
-                                live.playback.isPlaying &&
-                                disc.tracks[i].id == activeTrack?.id,
-                            tokens: liveTokens,
-                            strings: live.strings,
-                            albumArtistContext: album.artist,
-                            onPlay: () {
-                              final int flatIdx =
-                                  idxById[disc.tracks[i].id] ?? i;
-                              live.onPlayAlbumTrackAt?.call(album, flatIdx);
-                            },
-                            onAddToQueue: () =>
-                                live.onAddToQueue(disc.tracks[i]),
-                          ),
-                      ],
-                    ],
-                  ),
-                ),
-              ],
-            );
-          },
-        );
-      },
     );
   }
 

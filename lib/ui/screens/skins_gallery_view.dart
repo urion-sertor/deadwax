@@ -17,6 +17,7 @@ class SkinsGalleryView extends StatelessWidget {
     required this.strings,
     required this.onOpenAlbum,
     required this.onPlayAlbum,
+    this.artisanalSkinsEnabled = true,
     this.onBack,
     super.key,
   });
@@ -27,12 +28,20 @@ class SkinsGalleryView extends StatelessWidget {
   final AppStrings strings;
   final ValueChanged<Album> onOpenAlbum;
   final ValueChanged<Album> onPlayAlbum;
+  final bool artisanalSkinsEnabled;
   final VoidCallback? onBack;
 
   List<Album> _matchedAlbumsFor(AlbumSkinSpec spec) {
     if (spec.id == AlbumSkinId.deadwaxCore) {
       return albums
-          .where((Album a) => ThemeEngine.activeSpecForAlbum(a).id == spec.id)
+          .where(
+            (Album a) =>
+                ThemeEngine.activeSpecForAlbum(
+                  a,
+                  artisanalSkinsEnabled: artisanalSkinsEnabled,
+                ).id ==
+                spec.id,
+          )
           .toList();
     }
     return albums.where((Album a) => a.resolvedSkinId == spec.id).toList();
@@ -40,9 +49,17 @@ class SkinsGalleryView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final int artisanalMatches = albums
-        .where((Album a) => a.resolvedSkinId.isArtisanal)
-        .length;
+    final int artisanalMatches = artisanalSkinsEnabled
+        ? albums
+              .where(
+                (Album a) =>
+                    ThemeEngine.activeSpecForAlbum(
+                      a,
+                      artisanalSkinsEnabled: artisanalSkinsEnabled,
+                    ).id.isArtisanal,
+              )
+              .length
+        : 0;
 
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {

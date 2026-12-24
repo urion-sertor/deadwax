@@ -163,5 +163,34 @@ void main() {
       expect(args['pid'], equals(1337));
       expect(args['activity'], isNull);
     });
+
+    test('moves featuring credits from details into comma-separated state artists (Spotify style)', () {
+      const AudioTrack featTrack = AudioTrack(
+        id: 'endless-2',
+        filePath: r'C:\Music\Endless\endless.mp3',
+        title:
+            'At Your Best (You Are Love) (feat. James Blake, Jonny Greenwood & London Contemporary Orchestra)',
+        artist: 'Frank Ocean',
+        album: 'Endless',
+        durationMs: 320000,
+      );
+
+      final DiscordActivityPayload payload = DiscordActivityBuilder.fromPlayback(
+        track: featTrack,
+        isPlaying: true,
+        positionMs: 10000,
+        durationMs: 320000,
+        nowUtc: DateTime.utc(2026, 12, 24, 23),
+      );
+
+      expect(payload.details, equals('At Your Best (You Are Love)'));
+      expect(
+        payload.state,
+        equals(
+          'Frank Ocean, James Blake, Jonny Greenwood, London Contemporary Orchestra',
+        ),
+      );
+      expect(payload.largeImageText, equals('Endless'));
+    });
   });
 }

@@ -95,8 +95,8 @@ Para evitar duplicar lógica de reproducción entre discos, todo skin en `lib/ui
   - Superficie: `#0F1116` · Borde: `#1F222A`.
   - Tintas: platino `#E8EAEF` (primaria) y acero `#79818F` (secundaria).
   - Acento: blanco hielo `#FFFFFF` (puro contraste monocromo).
-- **Tipografía:** Display en `Syne` mayúsculas con tracking amplio (`0.12em`), UI en `Space Grotesk`, datos en `JetBrains Mono`.
-- **Artefacto protagonista:** Indicador continuo **`● GAPLESS STREAM`** con segmentos discretos de capítulo (`CH 01 / 18`) reflejando el avance global del álbum sin rupturas, y botón de asignación manual disponible desde V1 para previsualizar el skin antes de incorporar el archivo local.
+- **Tipografía:** Display geométrica fiel a la estética física (`Jost` SIL OFL en mayúsculas con tracking amplio), UI en `DM Sans`, datos e instrumentación en `JetBrains Mono`.
+- **Artefacto protagonista:** Indicador continuo **`● GAPLESS STREAM`** con segmentos clicables de capítulo (`CH XX / YY`) y tiempo total del stream en escritorio (más una banda micro ultra-delgada adaptable en Android cuando el alto de pantalla lo permite sin desplazar los controles).
 
 ### 4.4 Skin `Deadwax Core` (Fallback para cualquier otro álbum)
 - Hereda íntegramente los tokens de **Archival Museum** (*Obsidiana*).

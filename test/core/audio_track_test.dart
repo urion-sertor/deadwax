@@ -129,5 +129,29 @@ void main() {
       );
       expect(halfway.progress, closeTo(0.5, 0.0001));
     });
+
+    test('round-trips virtual chapter fields in AudioTrack JSON serialization', () {
+      const AudioTrack chapter = AudioTrack(
+        id: '/music/Endless/endless.mp3#ch-02-51000',
+        filePath: '/music/Endless/endless.mp3',
+        title: 'At Your Best (You Are Love)',
+        artist: 'Frank Ocean',
+        album: 'Endless',
+        trackNumber: 2,
+        totalTracks: 21,
+        durationMs: 320000,
+        chapterStartMs: 51000,
+        chapterEndMs: 371000,
+        cueSheetPath: '/music/Endless/Endless.cue',
+      );
+
+      expect(chapter.isVirtualChapter, isTrue);
+      expect(chapter.effectiveChapterStartMs, equals(51000));
+      expect(chapter.effectiveChapterDurationMs, equals(320000));
+
+      final AudioTrack decoded = AudioTrack.fromJson(chapter.toJson());
+      expect(decoded, equals(chapter));
+      expect(decoded.hashCode, equals(chapter.hashCode));
+    });
   });
 }

@@ -2,6 +2,7 @@ export 'audio/audio_engine_service.dart';
 export 'audio/playback_coordinator.dart';
 export 'config/local_env_loader.dart';
 export 'desktop/desktop_tray_service.dart';
+export 'discord/discord_cover_service.dart';
 export 'discord/discord_ipc_transport.dart';
 export 'discord/discord_rpc_service.dart';
 export 'library/library_index_store.dart';

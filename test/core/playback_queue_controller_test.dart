@@ -188,10 +188,15 @@ void main() {
       final PlaybackQueueController controller = PlaybackQueueController();
       controller.setQueue(<AudioTrack>[_track(1), _track(2)], startIndex: 1);
 
-      // Repeat off at end of queue -> stop on auto-advance.
+      // Repeat off at end of queue -> stop on auto-advance, wrap to track 1 on manual Skip Next.
+      expect(controller.state.hasNext, isTrue);
       expect(controller.next(isAutoAdvance: true).action, equals(QueueAction.stop));
+      final QueueNavigationResult manualOffWrap = controller.next();
+      expect(manualOffWrap.action, equals(QueueAction.playTrack));
+      expect(manualOffWrap.track?.id, equals('track-1'));
 
-      // Repeat one -> restarts current on auto-advance.
+      // Jump back to last track and test Repeat One.
+      controller.jumpTo(1);
       controller.setRepeatMode(RepeatMode.one);
       final QueueNavigationResult repeatOneAuto = controller.next(
         isAutoAdvance: true,
@@ -199,7 +204,13 @@ void main() {
       expect(repeatOneAuto.action, equals(QueueAction.restartCurrent));
       expect(repeatOneAuto.track?.id, equals('track-2'));
 
-      // Repeat all -> wraps to track 1.
+      // Manual Skip Next on the last track in Repeat One wraps cleanly to track 1!
+      final QueueNavigationResult repeatOneManualWrap = controller.next();
+      expect(repeatOneManualWrap.action, equals(QueueAction.playTrack));
+      expect(repeatOneManualWrap.track?.id, equals('track-1'));
+
+      // Repeat all -> wraps to track 1 on auto-advance too.
+      controller.jumpTo(1);
       controller.setRepeatMode(RepeatMode.all);
       final QueueNavigationResult repeatAllNext = controller.next(
         isAutoAdvance: true,

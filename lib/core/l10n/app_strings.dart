@@ -45,7 +45,7 @@ final class AppStrings {
 
   // Brand & chrome
   String get appTitle => 'DEADWAX';
-  String get sliceBadge => 'S-04 // THEME ENGINE';
+  String get sliceBadge => 'S-05 // ENDLESS & RPC';
   String get trayReadyBadge => _isEs ? 'BANDEJA ACTIVA' : 'TRAY READY';
   String get gaplessBadge => 'GAPLESS';
   String get coreSkinBadge => 'CORE';
@@ -140,7 +140,14 @@ final class AppStrings {
         _isEs ? '${album.totalDiscs} DISCOS' : '${album.totalDiscs} DISCS',
       );
     }
-    parts.add(formatTrackCount(album.trackCount));
+    if (album.isSingleFileCueAlbum) {
+      parts.add(
+        _isEs ? '${album.trackCount} CAPÍTULOS' : '${album.trackCount} CHAPTERS',
+      );
+      parts.add('CUE');
+    } else {
+      parts.add(formatTrackCount(album.trackCount));
+    }
     if (album.hasLinerNotes) {
       final String ext = album.linerNotes.first.format.extension.toUpperCase();
       parts.add(ext);
@@ -268,9 +275,15 @@ final class AppStrings {
   String get closeToTrayLabel => _isEs
       ? 'Pulsar X minimiza a la bandeja del sistema'
       : 'Closing window (X) minimizes to system tray';
+  String get closeToTrayDisabledLabel => _isEs
+      ? 'Pulsar X cierra completamente la aplicación'
+      : 'Closing window (X) completely closes the application';
   String get closeToTraySubtitle => _isEs
       ? 'Mantiene la reproducción activa en segundo plano sin ocupar la barra de tareas.'
       : 'Keeps gapless playback alive in the background without cluttering the taskbar.';
+  String get closeToTrayDisabledSubtitle => _isEs
+      ? 'Detiene la reproducción y cierra Deadwax por completo al pulsar X.'
+      : 'Stops playback and exits Deadwax completely when closing the window.';
   String get hideToTrayNow =>
       _isEs ? 'MINIMIZAR A BANDEJA AHORA' : 'MINIMIZE TO TRAY NOW';
   String get shortcutsSummary => _isEs
@@ -314,14 +327,14 @@ final class AppStrings {
       ? 'Discord IPC por Named Pipe es exclusivo de Windows Desktop. En Android la reproducción continúa en segundo plano vía audio_service.'
       : 'Named Pipe Discord IPC runs on Windows Desktop only. On Android, playback runs in the background via audio_service.';
 
-  // Theme Engine & Skins Gallery (S-04)
+  // Theme Engine & Skins Gallery (S-04 / S-05)
   String get skinsGalleryTitle => 'THEME ENGINE · SKINS';
   String get skinsGallerySubtitle => _isEs
       ? 'Cada álbum compatible transforma la paleta, tipografía, textura y artefacto protagonista del reproductor manteniendo intacta la ergonomía.'
       : 'Each supported album transforms the player palette, typography, texture, and tactile artifact while keeping playback ergonomics intact.';
   String get skinsAutoDetectionNote => _isEs
-      ? 'Detección automática activa por metadatos normalizados. La asignación y desactivación manual por álbum llegará en S-05 junto al skin Endless.'
-      : 'Automatic normalized metadata matching is active. Manual per-album overrides and skin toggles arrive in S-05 alongside the Endless skin.';
+      ? 'Detección automática activa por metadatos normalizados. Puedes desactivar los skins de forma global o asignar manualmente cualquier skin por disco desde Ajustes.'
+      : 'Automatic normalized metadata matching is active. You can toggle skins globally or assign any skin per album from Settings.';
   String get skinStatusAvailable => _isEs ? 'DISPONIBLE' : 'AVAILABLE';
   String get skinStatusComingS05 =>
       _isEs ? 'PRÓXIMAMENTE · S-05' : 'COMING IN S-05';
@@ -338,10 +351,61 @@ final class AppStrings {
   String get settingsSkinsTitle =>
       _isEs ? 'THEME ENGINE · SKINS ARTESANALES' : 'THEME ENGINE · ARTISANAL SKINS';
   String get settingsSkinsSubtitle => _isEs
-      ? 'Los discos compatibles activan su skin automáticamente al abrirlos o reproducirlos. Los controles manuales (activar/desactivar y override por álbum) vivirán aquí en S-05.'
-      : 'Supported albums activate their handcrafted skin automatically when opened or played. Manual toggles and per-album overrides will live here in S-05.';
+      ? 'Activa o desactiva los skins de forma global, o asigna manualmente cualquier skin (o Deadwax Core) a discos concretos de tu colección.'
+      : 'Enable or disable handcrafted skins globally, or manually assign any skin (or Deadwax Core) to specific albums in your shelf.';
+  String get artisanalSkinsGlobalToggleLabel =>
+      _isEs ? 'Activar skins artesanales por álbum' : 'Enable per-album artisanal skins';
+  String get artisanalSkinsGlobalToggleSubtitle => _isEs
+      ? 'Si lo desactivas, todos los discos usan la estética base Deadwax Core (Obsidiana).'
+      : 'When off, every album renders in the base Deadwax Core (Obsidian) theme.';
+  String get perAlbumSkinsHeader =>
+      _isEs ? 'ASIGNACIÓN POR ÁLBUM' : 'PER-ALBUM SKIN ASSIGNMENT';
+  String get perAlbumSkinsEmpty => _isEs
+      ? 'Añade una carpeta de música para asignar skins a tus discos.'
+      : 'Add a local music folder to configure skins per album.';
+  String get skinModeAutomatic => _isEs ? 'Automático' : 'Automatic';
+  String get skinModeCoreDisabled =>
+      _isEs ? 'Deadwax Core (Sin skin)' : 'Deadwax Core (No skin)';
+  String get skinManualOverrideBadge => _isEs ? 'MANUAL' : 'MANUAL';
+  String get skinAutoBadge => _isEs ? 'AUTO' : 'AUTO';
   String get openSkinsCatalogAction =>
       _isEs ? 'EXPLORAR CATÁLOGO DE SKINS' : 'EXPLORE SKINS CATALOG';
+
+  // Discord Covers (S-05)
+  String get discordCoverLookupLabel => _isEs
+      ? 'Buscar portadas públicas para Discord (Cover Art Archive)'
+      : 'Fetch public covers for Discord (Cover Art Archive)';
+  String get discordCoverLookupSubtitle => _isEs
+      ? 'Consulta MusicBrainz y Cover Art Archive bajo demanda (sin API key) y guarda el resultado en caché local.'
+      : 'Queries MusicBrainz and Cover Art Archive on demand (no API key) and caches URLs locally.';
+  String get discordClearCoverCache =>
+      _isEs ? 'LIMPIAR CACHÉ DE PORTADAS' : 'CLEAR COVER CACHE';
+  String get discordFetchCoversNow =>
+      _isEs ? 'BUSCAR PORTADAS AHORA' : 'FETCH COVERS NOW';
+  String get discordFetchingCovers =>
+      _isEs ? 'BUSCANDO EN COVER ART ARCHIVE...' : 'SEARCHING COVER ART ARCHIVE...';
+  String get discordCustomCoversTitle =>
+      _isEs ? 'PORTADAS PERSONALIZADAS PARA DISCORD' : 'CUSTOM DISCORD COVERS';
+  String get discordCustomCoversSubtitle => _isEs
+      ? 'Pega una URL pública https:// o una clave de asset por álbum. Se guarda automáticamente para siempre y, si queda vacío, se usa el icono base de Deadwax.'
+      : 'Paste a public https:// image URL or Discord asset key per album. Saved persistently across restarts; blank entries fall back to the Deadwax icon.';
+  String get discordCoverUrlHint => _isEs
+      ? 'https://... o clave de asset (ej. deadwax_vinyl)'
+      : 'https://... or Discord asset key (e.g. deadwax_vinyl)';
+  String get discordCoverSaveAction => _isEs ? 'GUARDAR' : 'SAVE';
+  String get discordCoverClearAction => _isEs ? 'QUITAR' : 'CLEAR';
+  String get discordCoverInvalidNotice => _isEs
+      ? 'Usa una URL https:// válida o una clave de asset alfanumérica (sin rutas locales).'
+      : 'Enter a valid https:// URL or alphanumeric Discord asset key (local file paths are rejected by Discord).';
+  String get discordCoverSourceManual => _isEs ? 'MANUAL' : 'MANUAL';
+  String get discordCoverSourceArchive => 'COVER ART ARCHIVE';
+  String get discordCoverSourceFallback => 'FALLBACK';
+  String formatDiscordCoverCacheCount(int count) {
+    if (_isEs) {
+      return count == 1 ? '1 PORTADA EN CACHÉ' : '$count PORTADAS EN CACHÉ';
+    }
+    return count == 1 ? '1 CACHED COVER' : '$count CACHED COVERS';
+  }
 
   String formatSkinAlbumMatches(int count) {
     if (_isEs) {
@@ -357,8 +421,14 @@ final class AppStrings {
       ? 'Atmósfera oscura inspirada en la portada de la moto: grafito cálido, naranja bermellón, tonos arena manila, tarjeta Ampex y navegación Doble Disco.'
       : 'Dark atmosphere inspired by the motorcycle cover: warm graphite, vermilion orange, manila sand accents, Ampex master card, and Dual-Disc navigation.';
   String get skinEndlessDescription => _isEs
-      ? 'Monocromo brutalista, scanlines VHS sobrias y barra continua gapless por capítulos. Planificado para S-05.'
-      : 'Brutalist monochrome, subtle VHS scanlines, and continuous gapless chapter bar. Scheduled for S-05.';
+      ? 'Monocromo brutalista, tipografía geométrica inspirada en la portada física, scanlines VHS sutiles y barra continua gapless por capítulos clicables.'
+      : 'Brutalist monochrome, geometric display typography faithful to the physical cover, subtle VHS scanlines, and continuous clickable gapless chapter stream.';
+  String get endlessGaplessStreamLabel => 'GAPLESS STREAM';
+  String get endlessMonochromeVhsLabel => 'MONOCHROME VHS · CONTINUOUS';
+  String formatEndlessChapterCount(int count) =>
+      _isEs ? '$count CAPÍTULOS' : '$count CHAPTERS';
+  String formatEndlessChapterBadge(int current, int total) =>
+      'CH ${current.toString().padLeft(2, '0')} / ${total.toString().padLeft(2, '0')}';
   String get skinCoreDescription => _isEs
       ? 'Minimalismo oscuro de galería Archival Museum (Obsidiana) con velo ambiental sutil extraído de la carátula.'
       : 'Dark Archival Museum gallery minimalism (Obsidian) with a subtle ambient veil sampled from album artwork.';

@@ -51,7 +51,9 @@ final class AppSettings {
     String? customShelfTitle,
     List<String> rootFolders = const <String>[],
     this.closeToTray = true,
+    this.artisanalSkinsEnabled = true,
     this.discordRpcEnabled = true,
+    this.discordCoverLookupEnabled = false,
     String? discordAppId,
     double volume = 1.0,
     this.isMuted = false,
@@ -82,7 +84,10 @@ final class AppSettings {
       customShelfTitle: json['customShelfTitle'] as String?,
       rootFolders: folders,
       closeToTray: (json['closeToTray'] as bool?) ?? true,
+      artisanalSkinsEnabled: (json['artisanalSkinsEnabled'] as bool?) ?? true,
       discordRpcEnabled: (json['discordRpcEnabled'] as bool?) ?? true,
+      discordCoverLookupEnabled:
+          (json['discordCoverLookupEnabled'] as bool?) ?? false,
       discordAppId: json['discordAppId'] as String?,
       volume: (json['volume'] as num?)?.toDouble() ?? 1.0,
       isMuted: (json['isMuted'] as bool?) ?? false,
@@ -100,7 +105,17 @@ final class AppSettings {
   final String? customShelfTitle;
   final List<String> rootFolders;
   final bool closeToTray;
+
+  /// Global toggle allowing the user to disable all artisanal per-album skins
+  /// and fall back to *Deadwax Core* across the entire library.
+  final bool artisanalSkinsEnabled;
+
   final bool discordRpcEnabled;
+
+  /// Opt-in flag enabling public MusicBrainz + Cover Art Archive cover lookup
+  /// for Windows Discord Rich Presence (defaults to `false`, SPEC.md §5).
+  final bool discordCoverLookupEnabled;
+
   final String? discordAppId;
   final double volume;
   final bool isMuted;
@@ -161,7 +176,9 @@ final class AppSettings {
     bool clearCustomShelfTitle = false,
     List<String>? rootFolders,
     bool? closeToTray,
+    bool? artisanalSkinsEnabled,
     bool? discordRpcEnabled,
+    bool? discordCoverLookupEnabled,
     String? discordAppId,
     bool clearDiscordAppId = false,
     double? volume,
@@ -180,7 +197,11 @@ final class AppSettings {
           : (customShelfTitle ?? this.customShelfTitle),
       rootFolders: rootFolders ?? this.rootFolders,
       closeToTray: closeToTray ?? this.closeToTray,
+      artisanalSkinsEnabled:
+          artisanalSkinsEnabled ?? this.artisanalSkinsEnabled,
       discordRpcEnabled: discordRpcEnabled ?? this.discordRpcEnabled,
+      discordCoverLookupEnabled:
+          discordCoverLookupEnabled ?? this.discordCoverLookupEnabled,
       discordAppId: clearDiscordAppId
           ? null
           : (discordAppId ?? this.discordAppId),
@@ -199,7 +220,9 @@ final class AppSettings {
       if (customShelfTitle != null) 'customShelfTitle': customShelfTitle,
       'rootFolders': rootFolders,
       'closeToTray': closeToTray,
+      'artisanalSkinsEnabled': artisanalSkinsEnabled,
       'discordRpcEnabled': discordRpcEnabled,
+      'discordCoverLookupEnabled': discordCoverLookupEnabled,
       if (discordAppId != null) 'discordAppId': discordAppId,
       'volume': volume,
       'isMuted': isMuted,
@@ -221,7 +244,9 @@ final class AppSettings {
         other.shelfTitlePreset != shelfTitlePreset ||
         other.customShelfTitle != customShelfTitle ||
         other.closeToTray != closeToTray ||
+        other.artisanalSkinsEnabled != artisanalSkinsEnabled ||
         other.discordRpcEnabled != discordRpcEnabled ||
+        other.discordCoverLookupEnabled != discordCoverLookupEnabled ||
         other.discordAppId != discordAppId ||
         other.volume != volume ||
         other.isMuted != isMuted ||
@@ -246,7 +271,9 @@ final class AppSettings {
     customShelfTitle,
     Object.hashAll(rootFolders),
     closeToTray,
+    artisanalSkinsEnabled,
     discordRpcEnabled,
+    discordCoverLookupEnabled,
     discordAppId,
     volume,
     isMuted,

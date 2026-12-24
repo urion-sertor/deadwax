@@ -27,6 +27,7 @@ class AlbumDetailView extends StatefulWidget {
     required this.onPlayTrackAtIndex,
     required this.onAddToQueue,
     required this.onOpenLinerNotes,
+    this.artisanalSkinsEnabled = true,
     super.key,
   });
 
@@ -44,6 +45,7 @@ class AlbumDetailView extends StatefulWidget {
   final ValueChanged<int> onPlayTrackAtIndex;
   final ValueChanged<AudioTrack> onAddToQueue;
   final VoidCallback onOpenLinerNotes;
+  final bool artisanalSkinsEnabled;
 
   @override
   State<AlbumDetailView> createState() => _AlbumDetailViewState();
@@ -73,7 +75,10 @@ class _AlbumDetailViewState extends State<AlbumDetailView> {
   @override
   Widget build(BuildContext context) {
     final Album album = widget.album;
-    final AlbumSkinSpec skin = ThemeEngine.activeSpecForAlbum(album);
+    final AlbumSkinSpec skin = ThemeEngine.activeSpecForAlbum(
+      album,
+      artisanalSkinsEnabled: widget.artisanalSkinsEnabled,
+    );
     final AlbumThemeTokens themeTokens = skin.resolveTokens(
       coreMode: widget.tokens.mode,
     );

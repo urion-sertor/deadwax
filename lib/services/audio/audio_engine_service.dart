@@ -121,6 +121,12 @@ final class MediaKitAudioEngineService implements AudioEngineController {
   int _activePlaylistIndex = -1;
   int _playlistMutationDepth = 0;
   int _jumpGeneration = 0;
+  RepeatMode _repeatMode = RepeatMode.off;
+  bool _virtualModeActive = false;
+  String? _loadedPhysicalFilePath;
+  int _physicalDurationMs = 0;
+  bool _pendingAutoPlayAfterSeek = false;
+  bool _isTransitioningChapter = false;
   Duration? _pendingInitialSeek;
   DateTime? _seekGuardUntil;
   int? _seekGuardTargetMs;
@@ -214,7 +220,9 @@ final class MediaKitAudioEngineService implements AudioEngineController {
       return;
     }
     final AudioTrack? current = _snapshot.track;
-    if (current == null) {
+    if (current == null || current.isVirtualChapter) {
+      // Container-level metadata from libmpv belongs to the entire file, never
+      // to an individual `.cue` chapter track.
       return;
     }
     final Map<String, String> tags = AudioTrack.parseMetadataJson(rawJson);
@@ -235,7 +243,7 @@ final class MediaKitAudioEngineService implements AudioEngineController {
   void _bindPlayerStreams() {
     _subscriptions.add(
       _player.stream.playlist.listen((mk.Playlist playlist) {
-        if (_disposed || _playlistMutationDepth > 0) {
+        if (_disposed || _playlistMutationDepth > 0 || _virtualModeActive) {
           return;
         }
         final int idx = playlist.index;
@@ -261,7 +269,7 @@ final class MediaKitAudioEngineService implements AudioEngineController {
 
     _subscriptions.add(
       _player.stream.playing.listen((bool isPlaying) {
-        if (_snapshot.track == null) {
+        if (_snapshot.track == null || _pendingAutoPlayAfterSeek) {
           return;
         }
         final PlaybackStatus nextStatus = isPlaying
@@ -275,7 +283,7 @@ final class MediaKitAudioEngineService implements AudioEngineController {
 
     _subscriptions.add(
       _player.stream.position.listen((Duration position) {
-        if (_pendingInitialSeek != null) {
+        if (_pendingInitialSeek != null || _isTransitioningChapter) {
           return;
         }
         final int incomingMs = position.inMilliseconds;
@@ -291,6 +299,70 @@ final class MediaKitAudioEngineService implements AudioEngineController {
           _seekGuardUntil = null;
           _seekGuardTargetMs = null;
         }
+
+        if (_virtualModeActive &&
+            _activePlaylistIndex >= 0 &&
+            _activePlaylistIndex < _playlistTracks.length) {
+          final ChapterBoundaryEvaluation eval =
+              VirtualChapterPlaybackMath.evaluatePositionTick(
+                playlist: _playlistTracks,
+                activeIndex: _activePlaylistIndex,
+                physicalPositionMs: incomingMs,
+                physicalFileDurationMs: _physicalDurationMs,
+                repeatModeId: _repeatMode.id,
+              );
+
+          switch (eval.action) {
+            case ChapterBoundaryAction.stayInChapter:
+              final DateTime? lastEmit = _lastPositionEmitAt;
+              if (lastEmit != null &&
+                  now.difference(lastEmit) < const Duration(milliseconds: 200) &&
+                  (eval.chapterPositionMs - _snapshot.positionMs).abs() < 1000) {
+                return;
+              }
+              _lastPositionEmitAt = now;
+              _emit(
+                _snapshot.copyWith(
+                  positionMs: eval.chapterPositionMs,
+                  durationMs: eval.chapterDurationMs > 0
+                      ? eval.chapterDurationMs
+                      : _snapshot.durationMs,
+                ),
+              );
+              return;
+
+            case ChapterBoundaryAction.gaplessAdvance:
+              // True zero-sample gapless advance: keep libmpv streaming
+              // continuously without seeking or reopening the audio file!
+              _activePlaylistIndex = eval.targetIndex;
+              final AudioTrack nextTrack = _playlistTracks[eval.targetIndex];
+              _lastPositionEmitAt = now;
+              _emit(
+                _snapshot.copyWith(
+                  track: nextTrack,
+                  positionMs: eval.chapterPositionMs,
+                  durationMs: eval.chapterDurationMs,
+                  clearError: true,
+                ),
+                forceAndroidMediaSync: true,
+              );
+              _naturalIndexController.add(eval.targetIndex);
+              return;
+
+            case ChapterBoundaryAction.repeatCurrentChapter:
+              unawaited(_repeatActiveVirtualChapter());
+              return;
+
+            case ChapterBoundaryAction.jumpToIndex:
+              unawaited(_advanceVirtualToNonContiguousIndex(eval.targetIndex));
+              return;
+
+            case ChapterBoundaryAction.completeQueue:
+              unawaited(_completeVirtualQueue(eval.chapterDurationMs));
+              return;
+          }
+        }
+
         // Throttle high-frequency libmpv position ticks to ~5 Hz (200ms) so
         // desktop & mobile UI stay silky smooth with minimal CPU overhead.
         final DateTime? lastEmit = _lastPositionEmitAt;
@@ -307,7 +379,42 @@ final class MediaKitAudioEngineService implements AudioEngineController {
     _subscriptions.add(
       _player.stream.duration.listen((Duration duration) {
         final int durationMs = duration.inMilliseconds;
+        if (durationMs > 0) {
+          _physicalDurationMs = durationMs;
+        }
+
         final AudioTrack? track = _snapshot.track;
+        if (_virtualModeActive && track != null && track.isVirtualChapter) {
+          final int chapterDur =
+              VirtualChapterPlaybackMath.resolveChapterDurationMs(
+                track,
+                physicalFileDurationMs: _physicalDurationMs,
+              );
+          final AudioTrack updatedTrack =
+              (track.chapterEndMs == null &&
+                  _physicalDurationMs > track.effectiveChapterStartMs)
+              ? track.copyWith(
+                  chapterEndMs: _physicalDurationMs,
+                  durationMs: chapterDur,
+                )
+              : track;
+          if (_activePlaylistIndex >= 0 &&
+              _activePlaylistIndex < _playlistTracks.length &&
+              _playlistTracks[_activePlaylistIndex].id == updatedTrack.id) {
+            _playlistTracks[_activePlaylistIndex] = updatedTrack;
+          }
+          _emit(
+            _snapshot.copyWith(
+              durationMs: chapterDur > 0 ? chapterDur : _snapshot.durationMs,
+              track: updatedTrack,
+            ),
+          );
+          if (durationMs > 0 && _pendingInitialSeek != null) {
+            unawaited(_applyPendingInitialSeek(durationMs));
+          }
+          return;
+        }
+
         _emit(
           _snapshot.copyWith(
             durationMs: durationMs,
@@ -317,15 +424,8 @@ final class MediaKitAudioEngineService implements AudioEngineController {
           ),
         );
         if (durationMs > 0) {
-          final Duration? pendingSeek = _pendingInitialSeek;
-          if (pendingSeek != null) {
-            _pendingInitialSeek = null;
-            final int clampedMs = pendingSeek.inMilliseconds.clamp(
-              0,
-              durationMs,
-            );
-            unawaited(_player.seek(Duration(milliseconds: clampedMs)));
-            _emit(_snapshot.copyWith(positionMs: clampedMs));
+          if (_pendingInitialSeek != null) {
+            unawaited(_applyPendingInitialSeek(durationMs));
           }
           unawaited(_refreshNativeMetadata());
         }
@@ -334,14 +434,19 @@ final class MediaKitAudioEngineService implements AudioEngineController {
 
     _subscriptions.add(
       _player.stream.completed.listen((bool completed) {
-        if (completed && _snapshot.track != null) {
-          _emit(
-            _snapshot.copyWith(
-              status: PlaybackStatus.completed,
-              positionMs: _snapshot.durationMs,
-            ),
-          );
+        if (!completed || _snapshot.track == null) {
+          return;
         }
+        if (_virtualModeActive) {
+          unawaited(_handleVirtualPhysicalEof());
+          return;
+        }
+        _emit(
+          _snapshot.copyWith(
+            status: PlaybackStatus.completed,
+            positionMs: _snapshot.durationMs,
+          ),
+        );
       }),
     );
 
@@ -451,15 +556,30 @@ final class MediaKitAudioEngineService implements AudioEngineController {
             initialPosition > Duration.zero
         ? initialPosition.inMilliseconds
         : 0;
-    _pendingInitialSeek = initialPosMs > 0
-        ? Duration(milliseconds: initialPosMs)
-        : null;
 
     final int gen = ++_jumpGeneration;
     _playlistTracks
       ..clear()
       ..addAll(tracks);
     _activePlaylistIndex = targetIndex;
+    _virtualModeActive = tracks.any((AudioTrack t) => t.isVirtualChapter);
+
+    if (_virtualModeActive) {
+      await _openVirtualModeIndex(
+        targetIndex,
+        autoPlay: autoPlay,
+        chapterOffsetMs: initialPosMs,
+        generation: gen,
+      );
+      return;
+    }
+
+    _loadedPhysicalFilePath = null;
+    _physicalDurationMs = 0;
+    _pendingAutoPlayAfterSeek = false;
+    _pendingInitialSeek = initialPosMs > 0
+        ? Duration(milliseconds: initialPosMs)
+        : null;
 
     _emit(
       _snapshot.copyWith(
@@ -486,6 +606,7 @@ final class MediaKitAudioEngineService implements AudioEngineController {
         index: targetIndex,
       );
       await _player.open(mkPlaylist, play: autoPlay);
+      await _applyNativeRepeatMode(_repeatMode);
       if (gen != _jumpGeneration || _disposed) {
         return;
       }
@@ -518,6 +639,329 @@ final class MediaKitAudioEngineService implements AudioEngineController {
     }
   }
 
+  Future<void> _openVirtualModeIndex(
+    int index, {
+    required bool autoPlay,
+    required int chapterOffsetMs,
+    required int generation,
+  }) async {
+    if (_disposed || index < 0 || index >= _playlistTracks.length) {
+      return;
+    }
+    final AudioTrack target = _playlistTracks[index];
+    final bool isContentUri = target.filePath.startsWith('content://');
+    if (!isContentUri && !await File(target.filePath).exists()) {
+      _emit(
+        _snapshot.copyWith(
+          status: PlaybackStatus.error,
+          track: target,
+          positionMs: 0,
+          durationMs: 0,
+          errorMessage: 'File not found on disk: ${target.filePath}',
+        ),
+        forceAndroidMediaSync: true,
+      );
+      return;
+    }
+
+    _activePlaylistIndex = index;
+    final bool samePhysicalLoaded =
+        _loadedPhysicalFilePath != null &&
+        normalizePathSeparators(_loadedPhysicalFilePath!).toLowerCase() ==
+            normalizePathSeparators(target.filePath).toLowerCase();
+
+    final int effectivePhysicalDur = samePhysicalLoaded
+        ? _physicalDurationMs
+        : (target.isVirtualChapter ? 0 : (target.durationMs ?? 0));
+    final int chapterDuration =
+        VirtualChapterPlaybackMath.resolveChapterDurationMs(
+          target,
+          physicalFileDurationMs: effectivePhysicalDur,
+        );
+    final int physicalTargetMs = VirtualChapterPlaybackMath.toPhysicalPositionMs(
+      target,
+      chapterRelativeMs: chapterOffsetMs,
+      physicalFileDurationMs: effectivePhysicalDur,
+    );
+
+    _emit(
+      _snapshot.copyWith(
+        status: autoPlay ? PlaybackStatus.playing : PlaybackStatus.paused,
+        track: target,
+        positionMs: chapterOffsetMs,
+        durationMs: chapterDuration,
+        clearError: true,
+      ),
+      forceAndroidMediaSync: true,
+    );
+
+    _isTransitioningChapter = true;
+    _playlistMutationDepth++;
+    try {
+      if (Platform.isAndroid && autoPlay) {
+        final AudioSession session = await AudioSession.instance;
+        await session.setActive(true);
+      }
+      if (generation != _jumpGeneration || _disposed) {
+        return;
+      }
+
+      if (samePhysicalLoaded) {
+        _pendingInitialSeek = null;
+        _pendingAutoPlayAfterSeek = false;
+        _seekGuardTargetMs = physicalTargetMs;
+        _seekGuardUntil = DateTime.now().add(const Duration(milliseconds: 500));
+        _lastPositionEmitAt = DateTime.now();
+        await _seekPhysicalExact(physicalTargetMs);
+        if (generation != _jumpGeneration || _disposed) {
+          return;
+        }
+        if (autoPlay && !_player.state.playing) {
+          await _player.play();
+        } else if (!autoPlay && _player.state.playing) {
+          await _player.pause();
+        }
+        return;
+      }
+
+      _loadedPhysicalFilePath = target.filePath;
+      _physicalDurationMs = 0;
+      await _player.setPlaylistMode(mk.PlaylistMode.none);
+
+      if (physicalTargetMs > 0) {
+        // Open paused first so seeking to `INDEX 01` (e.g. 00:28) or mid-stream
+        // chapters never plays a blip of 00:00 before seeking!
+        _pendingInitialSeek = Duration(milliseconds: physicalTargetMs);
+        _pendingAutoPlayAfterSeek = autoPlay;
+        await _player.open(mk.Media(target.filePath), play: false);
+        if (generation != _jumpGeneration || _disposed) {
+          return;
+        }
+        final int knownDur = _player.state.duration.inMilliseconds;
+        if (knownDur > 0 && _pendingInitialSeek != null) {
+          _physicalDurationMs = knownDur;
+          await _applyPendingInitialSeek(knownDur);
+        }
+      } else {
+        _pendingInitialSeek = null;
+        _pendingAutoPlayAfterSeek = false;
+        await _player.open(mk.Media(target.filePath), play: autoPlay);
+        if (generation != _jumpGeneration || _disposed) {
+          return;
+        }
+        if (autoPlay && !_player.state.playing) {
+          await _player.play();
+        } else if (!autoPlay && _player.state.playing) {
+          await _player.pause();
+        }
+      }
+      if (!target.isVirtualChapter) {
+        unawaited(_refreshNativeMetadata());
+      }
+    } catch (error) {
+      _pendingInitialSeek = null;
+      _pendingAutoPlayAfterSeek = false;
+      _emit(
+        _snapshot.copyWith(
+          status: PlaybackStatus.error,
+          errorMessage: error.toString(),
+        ),
+        forceAndroidMediaSync: true,
+      );
+    } finally {
+      _playlistMutationDepth--;
+      _isTransitioningChapter = false;
+    }
+  }
+
+  Future<void> _applyPendingInitialSeek(int physicalDurationMs) async {
+    final Duration? pending = _pendingInitialSeek;
+    if (pending == null || _disposed) {
+      return;
+    }
+    _pendingInitialSeek = null;
+    final bool shouldPlay = _pendingAutoPlayAfterSeek;
+    _pendingAutoPlayAfterSeek = false;
+
+    final int clampedPhysical = pending.inMilliseconds.clamp(
+      0,
+      physicalDurationMs,
+    );
+    _seekGuardTargetMs = clampedPhysical;
+    _seekGuardUntil = DateTime.now().add(const Duration(milliseconds: 500));
+    _lastPositionEmitAt = DateTime.now();
+
+    await _seekPhysicalExact(clampedPhysical);
+    if (_disposed) {
+      return;
+    }
+
+    final AudioTrack? track = _snapshot.track;
+    final int reportedPos = (track != null && track.isVirtualChapter)
+        ? VirtualChapterPlaybackMath.toChapterRelativePositionMs(
+            track,
+            physicalPositionMs: clampedPhysical,
+            physicalFileDurationMs: physicalDurationMs,
+          )
+        : clampedPhysical;
+    _emit(
+      _snapshot.copyWith(
+        positionMs: reportedPos,
+        status: shouldPlay ? PlaybackStatus.playing : _snapshot.status,
+      ),
+      forceAndroidMediaSync: true,
+    );
+
+    if (shouldPlay && !_player.state.playing) {
+      await _player.play();
+    }
+  }
+
+  Future<void> _repeatActiveVirtualChapter() async {
+    if (_disposed ||
+        _isTransitioningChapter ||
+        _activePlaylistIndex < 0 ||
+        _activePlaylistIndex >= _playlistTracks.length) {
+      return;
+    }
+    _isTransitioningChapter = true;
+    try {
+      final AudioTrack current = _playlistTracks[_activePlaylistIndex];
+      final int startPhysical = current.effectiveChapterStartMs;
+      _seekGuardTargetMs = startPhysical;
+      _seekGuardUntil = DateTime.now().add(const Duration(milliseconds: 500));
+      _lastPositionEmitAt = DateTime.now();
+      await _seekPhysicalExact(startPhysical);
+      if (!_player.state.playing) {
+        await _player.play();
+      }
+      _emit(_snapshot.copyWith(positionMs: 0), forceAndroidMediaSync: true);
+    } finally {
+      _isTransitioningChapter = false;
+    }
+  }
+
+  Future<void> _advanceVirtualToNonContiguousIndex(int targetIndex) async {
+    if (_disposed ||
+        _isTransitioningChapter ||
+        targetIndex < 0 ||
+        targetIndex >= _playlistTracks.length) {
+      return;
+    }
+    final int gen = ++_jumpGeneration;
+    _naturalIndexController.add(targetIndex);
+    await _openVirtualModeIndex(
+      targetIndex,
+      autoPlay: true,
+      chapterOffsetMs: 0,
+      generation: gen,
+    );
+  }
+
+  Future<void> _completeVirtualQueue(int finalDurationMs) async {
+    if (_disposed || _isTransitioningChapter) {
+      return;
+    }
+    _isTransitioningChapter = true;
+    try {
+      await _player.pause();
+      _emit(
+        _snapshot.copyWith(
+          status: PlaybackStatus.completed,
+          positionMs: finalDurationMs,
+        ),
+        forceAndroidMediaSync: true,
+      );
+    } finally {
+      _isTransitioningChapter = false;
+    }
+  }
+
+  Future<void> _handleVirtualPhysicalEof() async {
+    if (_disposed ||
+        _isTransitioningChapter ||
+        _activePlaylistIndex < 0 ||
+        _activePlaylistIndex >= _playlistTracks.length) {
+      return;
+    }
+    if (_repeatMode == RepeatMode.one) {
+      await _repeatActiveVirtualChapter();
+      return;
+    }
+    int? nextIdx;
+    if (_activePlaylistIndex + 1 < _playlistTracks.length) {
+      nextIdx = _activePlaylistIndex + 1;
+    } else if (_repeatMode == RepeatMode.all && _playlistTracks.isNotEmpty) {
+      nextIdx = 0;
+    }
+    if (nextIdx != null) {
+      await _advanceVirtualToNonContiguousIndex(nextIdx);
+    } else {
+      _emit(
+        _snapshot.copyWith(
+          status: PlaybackStatus.completed,
+          positionMs: _snapshot.durationMs,
+        ),
+        forceAndroidMediaSync: true,
+      );
+    }
+  }
+
+  Future<void> _seekPhysicalExact(int physicalTargetMs) async {
+    final mk.PlatformPlayer? platform = _player.platform;
+    if (platform is mk.NativePlayer) {
+      try {
+        await platform.command(<String>[
+          'seek',
+          (physicalTargetMs / 1000.0).toStringAsFixed(3),
+          'absolute+exact',
+        ]);
+        return;
+      } catch (_) {
+        // Fall back to standard media_kit seek below.
+      }
+    }
+    await _player.seek(Duration(milliseconds: physicalTargetMs));
+  }
+
+  Future<void> _promoteToVirtualModePreservingActive() async {
+    if (_virtualModeActive) {
+      return;
+    }
+    _virtualModeActive = true;
+    final AudioTrack? active =
+        (_activePlaylistIndex >= 0 &&
+            _activePlaylistIndex < _playlistTracks.length)
+        ? _playlistTracks[_activePlaylistIndex]
+        : null;
+    _loadedPhysicalFilePath = active?.filePath;
+    final int curCount = _player.state.playlist.medias.length;
+    final int curIdx = _player.state.playlist.index;
+    _playlistMutationDepth++;
+    try {
+      await _player.setPlaylistMode(mk.PlaylistMode.none);
+      for (int i = curCount - 1; i > curIdx; i--) {
+        await _player.remove(i);
+      }
+      for (int i = curIdx - 1; i >= 0; i--) {
+        await _player.remove(i);
+      }
+    } catch (_) {
+      // Best-effort trim of native playlist items around active track.
+    } finally {
+      _playlistMutationDepth--;
+    }
+  }
+
+  Future<void> _applyNativeRepeatMode(RepeatMode mode) async {
+    final mk.PlaylistMode playlistMode = switch (mode) {
+      RepeatMode.off => mk.PlaylistMode.none,
+      RepeatMode.all => mk.PlaylistMode.loop,
+      RepeatMode.one => mk.PlaylistMode.single,
+    };
+    await _player.setPlaylistMode(playlistMode);
+  }
+
   @override
   Future<void> insertPlaylistTrack(int index, AudioTrack track) async {
     if (_disposed) {
@@ -528,11 +972,19 @@ final class MediaKitAudioEngineService implements AudioEngineController {
       return;
     }
 
+    if (!_virtualModeActive && track.isVirtualChapter) {
+      await _promoteToVirtualModePreservingActive();
+    }
+
     final int clampedIndex = index.clamp(0, _playlistTracks.length);
     final int appendedIndex = _playlistTracks.length;
     _playlistTracks.insert(clampedIndex, track);
     if (clampedIndex <= _activePlaylistIndex) {
       _activePlaylistIndex += 1;
+    }
+
+    if (_virtualModeActive) {
+      return;
     }
 
     _playlistMutationDepth++;
@@ -564,6 +1016,10 @@ final class MediaKitAudioEngineService implements AudioEngineController {
         0,
         _playlistTracks.length - 1,
       );
+    }
+
+    if (_virtualModeActive) {
+      return;
     }
 
     _playlistMutationDepth++;
@@ -606,6 +1062,10 @@ final class MediaKitAudioEngineService implements AudioEngineController {
       }
     }
 
+    if (_virtualModeActive) {
+      return;
+    }
+
     // Both libmpv `playlist-move` and media_kit's SplayTreeMap insert BEFORE
     // `to`, so moving downward (`oldIndex < newIndex`) requires `newIndex + 1`.
     final int mpvTarget = oldIndex < newIndex ? newIndex + 1 : newIndex;
@@ -621,6 +1081,16 @@ final class MediaKitAudioEngineService implements AudioEngineController {
   @override
   Future<void> jumpToPlaylistIndex(int index, {bool autoPlay = true}) async {
     if (_disposed || index < 0 || index >= _playlistTracks.length) {
+      return;
+    }
+    if (_virtualModeActive) {
+      final int gen = ++_jumpGeneration;
+      await _openVirtualModeIndex(
+        index,
+        autoPlay: autoPlay,
+        chapterOffsetMs: 0,
+        generation: gen,
+      );
       return;
     }
     final AudioTrack target = _playlistTracks[index];
@@ -696,12 +1166,12 @@ final class MediaKitAudioEngineService implements AudioEngineController {
     if (_disposed) {
       return;
     }
-    final mk.PlaylistMode playlistMode = switch (mode) {
-      RepeatMode.off => mk.PlaylistMode.none,
-      RepeatMode.all => mk.PlaylistMode.loop,
-      RepeatMode.one => mk.PlaylistMode.single,
-    };
-    await _player.setPlaylistMode(playlistMode);
+    _repeatMode = mode;
+    if (_virtualModeActive) {
+      await _player.setPlaylistMode(mk.PlaylistMode.none);
+      return;
+    }
+    await _applyNativeRepeatMode(mode);
   }
 
   @override
@@ -714,7 +1184,12 @@ final class MediaKitAudioEngineService implements AudioEngineController {
       await session.setActive(true);
     }
     if (_snapshot.status == PlaybackStatus.completed) {
-      await _player.seek(Duration.zero);
+      final AudioTrack track = _snapshot.track!;
+      if (_virtualModeActive && track.isVirtualChapter) {
+        await _seekPhysicalExact(track.effectiveChapterStartMs);
+      } else {
+        await _player.seek(Duration.zero);
+      }
     }
     await _player.play();
     if (!_disposed &&
@@ -764,33 +1239,33 @@ final class MediaKitAudioEngineService implements AudioEngineController {
       return;
     }
     _pendingInitialSeek = null;
+    _pendingAutoPlayAfterSeek = false;
+    final AudioTrack track = _snapshot.track!;
     final int maxMs = _snapshot.durationMs > 0
         ? _snapshot.durationMs
-        : (_snapshot.track?.durationMs ?? position.inMilliseconds);
-    final int targetMs = position.inMilliseconds.clamp(
+        : (track.effectiveChapterDurationMs ?? position.inMilliseconds);
+    final int clampedUpper = (maxMs > 500) ? (maxMs - 150) : maxMs;
+    final int targetChapterMs = position.inMilliseconds.clamp(
       0,
-      maxMs > 0 ? maxMs : position.inMilliseconds,
+      clampedUpper > 0 ? clampedUpper : position.inMilliseconds,
     );
+    final int physicalTargetMs = (_virtualModeActive && track.isVirtualChapter)
+        ? VirtualChapterPlaybackMath.toPhysicalPositionMs(
+            track,
+            chapterRelativeMs: targetChapterMs,
+            physicalFileDurationMs: _physicalDurationMs,
+          )
+        : targetChapterMs;
 
-    _seekGuardTargetMs = targetMs;
+    _seekGuardTargetMs = physicalTargetMs;
     _seekGuardUntil = DateTime.now().add(const Duration(milliseconds: 450));
     _lastPositionEmitAt = DateTime.now();
-    _emit(_snapshot.copyWith(positionMs: targetMs), forceAndroidMediaSync: true);
+    _emit(
+      _snapshot.copyWith(positionMs: targetChapterMs),
+      forceAndroidMediaSync: true,
+    );
 
-    final mk.PlatformPlayer? platform = _player.platform;
-    if (platform is mk.NativePlayer) {
-      try {
-        await platform.command(<String>[
-          'seek',
-          (targetMs / 1000.0).toStringAsFixed(3),
-          'absolute+exact',
-        ]);
-        return;
-      } catch (_) {
-        // Fall back to standard media_kit seek below.
-      }
-    }
-    await _player.seek(Duration(milliseconds: targetMs));
+    await _seekPhysicalExact(physicalTargetMs);
   }
 
   @override
@@ -799,6 +1274,10 @@ final class MediaKitAudioEngineService implements AudioEngineController {
       return;
     }
     _pendingInitialSeek = null;
+    _pendingAutoPlayAfterSeek = false;
+    _virtualModeActive = false;
+    _loadedPhysicalFilePath = null;
+    _physicalDurationMs = 0;
     _playlistTracks.clear();
     _activePlaylistIndex = -1;
     await _player.stop();

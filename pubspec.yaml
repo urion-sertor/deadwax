@@ -106,3 +106,15 @@ flutter:
           weight: 500
         - asset: assets/fonts/IBMPlexMono-SemiBold.ttf
           weight: 600
+    - family: Jost
+      fonts:
+        - asset: assets/fonts/Jost-Variable.ttf
+          weight: 300
+        - asset: assets/fonts/Jost-Variable.ttf
+          weight: 400
+        - asset: assets/fonts/Jost-Variable.ttf
+          weight: 500
+        - asset: assets/fonts/Jost-Variable.ttf
+          weight: 600
+        - asset: assets/fonts/Jost-Variable.ttf
+          weight: 700

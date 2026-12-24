@@ -12,7 +12,9 @@ void main() {
       expect(defaults.effectiveLocale(AppLocale.en), equals(AppLocale.en));
       expect(defaults.rootFolders, isEmpty);
       expect(defaults.closeToTray, isTrue);
+      expect(defaults.artisanalSkinsEnabled, isTrue);
       expect(defaults.discordRpcEnabled, isTrue);
+      expect(defaults.discordCoverLookupEnabled, isFalse);
       expect(defaults.discordAppId, isNull);
       expect(defaults.volume, equals(1.0));
       expect(defaults.isMuted, isFalse);
@@ -48,7 +50,9 @@ void main() {
         localeOverride: AppLocale.es,
         rootFolders: const <String>['/storage/emulated/0/Music'],
         closeToTray: false,
+        artisanalSkinsEnabled: false,
         discordRpcEnabled: false,
+        discordCoverLookupEnabled: true,
         discordAppId: '  123456789012345678  ',
         volume: 1.5,
         isMuted: true,
@@ -56,6 +60,8 @@ void main() {
       );
 
       expect(custom.volume, equals(1.0));
+      expect(custom.artisanalSkinsEnabled, isFalse);
+      expect(custom.discordCoverLookupEnabled, isTrue);
       expect(custom.discordAppId, equals('123456789012345678'));
       expect(custom.themeMode, equals(DeadwaxThemeMode.obsidian));
       expect(custom.themeMode.isDark, isTrue);

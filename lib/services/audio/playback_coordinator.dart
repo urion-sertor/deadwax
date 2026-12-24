@@ -660,6 +660,26 @@ final class PlaybackCoordinator {
   Future<void> pause() => _audio.pause();
 
   Future<void> seek(Duration position) async {
+    final int durationMs = _state.playback.durationMs > 0
+        ? _state.playback.durationMs
+        : (_state.playback.track?.effectiveChapterDurationMs ?? 0);
+
+    // Dragging the scrubber all the way to the end of a track (`>= duration - 250ms`)
+    // advances to the next track (or restarts cleanly under Repeat One) instead
+    // of seeking past EOF in libmpv and unexpectedly rewinding to 00:00.
+    if (durationMs > 1000 && position.inMilliseconds >= durationMs - 250) {
+      if (_queue.state.repeatMode == RepeatMode.one) {
+        await _audio.seek(Duration.zero);
+        if (_state.playback.isPlaying) {
+          await _audio.play();
+        }
+        await persistSessionNow(positionOverrideMs: 0);
+        return;
+      }
+      await skipNext();
+      return;
+    }
+
     await _audio.seek(position);
     await persistSessionNow(positionOverrideMs: position.inMilliseconds);
   }
@@ -687,8 +707,10 @@ final class PlaybackCoordinator {
     if (_disposed || _queue.state.isEmpty) {
       return;
     }
+    final Map<String, AudioTrack> byId = <String, AudioTrack>{};
     final Map<String, AudioTrack> byLowerPath = <String, AudioTrack>{};
     for (final AudioTrack track in library.allTracks) {
+      byId[track.id] = track;
       byLowerPath[normalizePathSeparators(track.filePath).toLowerCase()] =
           track;
     }
@@ -698,7 +720,8 @@ final class PlaybackCoordinator {
       final String key = normalizePathSeparators(
         entry.track.filePath,
       ).toLowerCase();
-      if (byLowerPath.containsKey(key) && !entry.track.isAvailable) {
+      if ((byId.containsKey(entry.track.id) || byLowerPath.containsKey(key)) &&
+          !entry.track.isAvailable) {
         latest = _queue.markTrackAvailable(entry.track.filePath);
       }
     }
@@ -710,7 +733,7 @@ final class PlaybackCoordinator {
       final String key = normalizePathSeparators(
         current.filePath,
       ).toLowerCase();
-      final AudioTrack? refreshed = byLowerPath[key];
+      final AudioTrack? refreshed = byId[current.id] ?? byLowerPath[key];
       if (refreshed != null) {
         await _ensureLyricsLoaded(refreshed);
       }

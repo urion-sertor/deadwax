@@ -365,9 +365,38 @@ bool isSupportedLrcPath(String filePath) {
   return extractLowercaseExtension(filePath) == 'lrc';
 }
 
+/// Returns `true` when [filePath] is a standard `.cue` sheet file.
+bool isSupportedCuePath(String filePath) {
+  if (isIgnoredFilePath(filePath)) {
+    return false;
+  }
+  return extractLowercaseExtension(filePath) == 'cue';
+}
+
+/// Returns `true` when [filePath] is a supported chapter sheet file:
+/// - Standard `.cue` sheets
+/// - Explicit `chapters.json` / `*.chapters.json`
+/// - Explicit `chapters.txt` / `*.chapters.txt`
+///
+/// Explicit naming guarantees normal `.txt` liner notes or static lyrics are
+/// never misclassified as chapter sheets.
+bool isSupportedChapterSheetPath(String filePath) {
+  if (isIgnoredFilePath(filePath)) {
+    return false;
+  }
+  final String lowerName = extractFileName(filePath).toLowerCase();
+  if (lowerName.endsWith('.cue')) {
+    return lowerName.length > 4;
+  }
+  return lowerName == 'chapters.json' ||
+      lowerName.endsWith('.chapters.json') ||
+      lowerName == 'chapters.txt' ||
+      lowerName.endsWith('.chapters.txt');
+}
+
 /// Returns `true` when [filePath] is a supported album liner note document.
 bool isSupportedLinerNotePath(String filePath) {
-  if (isIgnoredFilePath(filePath)) {
+  if (isIgnoredFilePath(filePath) || isSupportedChapterSheetPath(filePath)) {
     return false;
   }
   final String? ext = extractLowercaseExtension(filePath);

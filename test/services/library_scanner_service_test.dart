@@ -476,5 +476,95 @@ void main() {
       expect(snapshot.albums.single.tracks.single.durationMs, equals(1000));
       expect(snapshot.albums.single.tracks.single.sampleRateHz, equals(44100));
     });
+
+    test('expands single-file audio with .cue sheet into virtual chapters without duplicating raw file (SPEC Rule 11)', () async {
+      final Directory endlessDir = Directory(p.join(musicDir.path, 'Endless'))
+        ..createSync(recursive: true);
+
+      // Continuous single audio file (~13s Xing synthetic MP3).
+      final File audioFile = File(
+        p.join(
+          endlessDir.path,
+          'FRANK OCEAN - ENDLESS： VISUAL ALBUM [2018].mp3',
+        ),
+      );
+      await audioFile.writeAsBytes(
+        _syntheticMp3(
+          id3Version: 3,
+          textFrames: const <String, String>{
+            'TIT2': 'Raw Container Title',
+          },
+        ),
+      );
+
+      await File(p.join(endlessDir.path, 'Endless.cue')).writeAsString('''
+REM GENRE "R&B/Soul"
+REM DATE 2016
+PERFORMER "Frank Ocean"
+TITLE "Endless"
+FILE "FRANK OCEAN - ENDLESS： VISUAL ALBUM [2018].mp3" MP3
+  TRACK 01 AUDIO
+    TITLE "Device Control"
+    PERFORMER "Frank Ocean"
+    INDEX 00 00:00:00
+    INDEX 01 00:02:00
+  TRACK 02 AUDIO
+    TITLE "At Your Best (You Are Love)"
+    PERFORMER "Frank Ocean"
+    INDEX 01 00:05:00
+  TRACK 03 AUDIO
+    TITLE "Alabama"
+    PERFORMER "Frank Ocean"
+    INDEX 01 00:09:00
+''');
+
+      // Ensure explicit chapters.txt is NOT misclassified as a liner note.
+      await File(
+        p.join(endlessDir.path, 'chapters.txt'),
+      ).writeAsString('00:00 Ignored Backup\n');
+
+      final LibraryScannerService scanner = LibraryScannerService(
+        indexStore: LibraryIndexStore(storageDirectory: cacheDir),
+      );
+      addTearDown(scanner.dispose);
+
+      final LibrarySnapshot snapshot = await scanner.scanFolders(<String>[
+        musicDir.path,
+      ]);
+
+      expect(snapshot.albumCount, equals(1));
+      final Album endless = snapshot.albums.single;
+      expect(endless.title, equals('Endless'));
+      expect(endless.artist, equals('Frank Ocean'));
+      expect(endless.year, equals(2016));
+      expect(endless.genre, equals('R&B/Soul'));
+      expect(endless.resolvedSkinId, equals(AlbumSkinId.endless));
+      expect(endless.isSingleFileCueAlbum, isTrue);
+      expect(endless.trackCount, equals(3));
+      expect(endless.linerNotes, isEmpty);
+
+      expect(endless.tracks[0].title, equals('Device Control'));
+      expect(endless.tracks[0].chapterStartMs, equals(2000));
+      expect(endless.tracks[0].chapterEndMs, equals(5000));
+      expect(endless.tracks[0].durationMs, equals(3000));
+
+      expect(endless.tracks[1].title, equals('At Your Best (You Are Love)'));
+      expect(endless.tracks[1].chapterStartMs, equals(5000));
+      expect(endless.tracks[1].chapterEndMs, equals(9000));
+      expect(endless.tracks[1].durationMs, equals(4000));
+
+      expect(endless.tracks[2].title, equals('Alabama'));
+      expect(endless.tracks[2].chapterStartMs, equals(9000));
+      expect(endless.tracks[2].chapterEndMs, greaterThan(9000));
+
+      // Verify cold reload and incremental rescan preserve virtual chapters cleanly.
+      final LibrarySnapshot cached = await scanner.loadCachedLibrary();
+      expect(cached.albums, equals(snapshot.albums));
+
+      final LibrarySnapshot rescanned = await scanner.scanFolders(<String>[
+        musicDir.path,
+      ]);
+      expect(rescanned.albums, equals(snapshot.albums));
+    });
   });
 }

@@ -248,15 +248,9 @@ final class PlaybackQueueState {
     if (entries.isEmpty || currentIndex == null) {
       return false;
     }
-    if (repeatMode == RepeatMode.all || repeatMode == RepeatMode.one) {
-      return entries.any((QueueEntry e) => e.track.isAvailable);
-    }
-    for (int i = currentIndex! + 1; i < entries.length; i++) {
-      if (entries[i].track.isAvailable) {
-        return true;
-      }
-    }
-    return false;
+    // Manual Skip Next can always advance or wrap back to Track 1 of the
+    // album/queue as long as at least one playable track exists.
+    return entries.any((QueueEntry e) => e.track.isAvailable);
   }
 
   bool get hasPrevious {
@@ -830,7 +824,7 @@ final class PlaybackQueueController {
     final int? targetIndex = _findAvailableIndexForward(
       _state.entries,
       startInclusive: currentIdx + 1,
-      wrap: _state.repeatMode == RepeatMode.all,
+      wrap: !isAutoAdvance || _state.repeatMode == RepeatMode.all,
       stopExclusiveOnWrap: currentIdx + 1,
       skipUserQueuedOnWrap: true,
     );

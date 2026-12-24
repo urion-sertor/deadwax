@@ -28,6 +28,9 @@ final class AudioTrack {
     this.modifiedAtMs,
     this.artworkPath,
     this.lyricsPath,
+    this.chapterStartMs,
+    this.chapterEndMs,
+    this.cueSheetPath,
     this.isAvailable = true,
   });
 
@@ -51,6 +54,9 @@ final class AudioTrack {
     int? modifiedAtMs,
     String? artworkPath,
     String? lyricsPath,
+    int? chapterStartMs,
+    int? chapterEndMs,
+    String? cueSheetPath,
     bool isAvailable = true,
   }) {
     final String normalizedPath = filePath.trim();
@@ -85,6 +91,9 @@ final class AudioTrack {
       modifiedAtMs: modifiedAtMs,
       artworkPath: normalizeOptionalText(artworkPath),
       lyricsPath: normalizeOptionalText(lyricsPath),
+      chapterStartMs: chapterStartMs,
+      chapterEndMs: chapterEndMs,
+      cueSheetPath: normalizeOptionalText(cueSheetPath),
       isAvailable: isAvailable,
     );
   }
@@ -113,6 +122,9 @@ final class AudioTrack {
       modifiedAtMs: (json['modifiedAtMs'] as num?)?.toInt(),
       artworkPath: json['artworkPath'] as String?,
       lyricsPath: json['lyricsPath'] as String?,
+      chapterStartMs: (json['chapterStartMs'] as num?)?.toInt(),
+      chapterEndMs: (json['chapterEndMs'] as num?)?.toInt(),
+      cueSheetPath: json['cueSheetPath'] as String?,
       isAvailable: (json['isAvailable'] as bool?) ?? true,
     );
   }
@@ -137,7 +149,37 @@ final class AudioTrack {
   final int? modifiedAtMs;
   final String? artworkPath;
   final String? lyricsPath;
+
+  /// Inclusive chapter start offset in milliseconds inside [filePath] when this
+  /// track is a virtual chapter parsed from a `.cue` / chapters sheet.
+  final int? chapterStartMs;
+
+  /// Exclusive chapter end offset in milliseconds inside [filePath] (or `null`
+  /// for the final chapter when total source duration is not yet known).
+  final int? chapterEndMs;
+
+  /// Local path of the `.cue` or chapter sheet file that generated this track.
+  final String? cueSheetPath;
+
   final bool isAvailable;
+
+  /// `true` when this track represents a virtual chapter slice inside a larger
+  /// continuous audio file (SPEC.md Rule 11).
+  bool get isVirtualChapter => chapterStartMs != null;
+
+  /// Non-negative start offset inside [filePath] (`0` for standalone files).
+  int get effectiveChapterStartMs =>
+      (chapterStartMs != null && chapterStartMs! > 0) ? chapterStartMs! : 0;
+
+  /// Effective playback duration in milliseconds for this track or chapter.
+  int? get effectiveChapterDurationMs {
+    if (chapterStartMs != null &&
+        chapterEndMs != null &&
+        chapterEndMs! > chapterStartMs!) {
+      return chapterEndMs! - chapterStartMs!;
+    }
+    return durationMs;
+  }
 
   /// Effective artist name for album-level grouping (`albumArtist` -> `artist`).
   String get effectiveAlbumArtist =>
@@ -176,6 +218,12 @@ final class AudioTrack {
     bool clearArtworkPath = false,
     String? lyricsPath,
     bool clearLyricsPath = false,
+    int? chapterStartMs,
+    bool clearChapterStartMs = false,
+    int? chapterEndMs,
+    bool clearChapterEndMs = false,
+    String? cueSheetPath,
+    bool clearCueSheetPath = false,
     bool? isAvailable,
   }) {
     return AudioTrack(
@@ -199,6 +247,15 @@ final class AudioTrack {
       modifiedAtMs: modifiedAtMs ?? this.modifiedAtMs,
       artworkPath: clearArtworkPath ? null : (artworkPath ?? this.artworkPath),
       lyricsPath: clearLyricsPath ? null : (lyricsPath ?? this.lyricsPath),
+      chapterStartMs: clearChapterStartMs
+          ? null
+          : (chapterStartMs ?? this.chapterStartMs),
+      chapterEndMs: clearChapterEndMs
+          ? null
+          : (chapterEndMs ?? this.chapterEndMs),
+      cueSheetPath: clearCueSheetPath
+          ? null
+          : (cueSheetPath ?? this.cueSheetPath),
       isAvailable: isAvailable ?? this.isAvailable,
     );
   }
@@ -321,6 +378,9 @@ final class AudioTrack {
       if (modifiedAtMs != null) 'modifiedAtMs': modifiedAtMs,
       if (artworkPath != null) 'artworkPath': artworkPath,
       if (lyricsPath != null) 'lyricsPath': lyricsPath,
+      if (chapterStartMs != null) 'chapterStartMs': chapterStartMs,
+      if (chapterEndMs != null) 'chapterEndMs': chapterEndMs,
+      if (cueSheetPath != null) 'cueSheetPath': cueSheetPath,
       'isAvailable': isAvailable,
     };
   }
@@ -351,6 +411,9 @@ final class AudioTrack {
         other.modifiedAtMs == modifiedAtMs &&
         other.artworkPath == artworkPath &&
         other.lyricsPath == lyricsPath &&
+        other.chapterStartMs == chapterStartMs &&
+        other.chapterEndMs == chapterEndMs &&
+        other.cueSheetPath == cueSheetPath &&
         other.isAvailable == isAvailable;
   }
 
@@ -376,6 +439,9 @@ final class AudioTrack {
     modifiedAtMs,
     artworkPath,
     lyricsPath,
+    chapterStartMs,
+    chapterEndMs,
+    cueSheetPath,
     isAvailable,
   ]);
 }

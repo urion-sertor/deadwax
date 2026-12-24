@@ -294,9 +294,10 @@ class _AndroidStorageBanner extends StatelessWidget {
   }
 }
 
-/// Settings view covering Customizable Album Section Name, Theme Engine Skins,
-/// Instant Bilingual Switch (`EN / ES`), Windows System Tray & Shortcuts,
-/// and Discord Rich Presence.
+/// Settings view covering Customizable Album Section Name, Theme Engine Skins
+/// (global toggle + per-album overrides), Instant Bilingual Switch (`EN / ES`),
+/// Windows System Tray & Shortcuts, and Discord Rich Presence (with persistent
+/// per-album cover URL/asset map).
 class SettingsView extends StatefulWidget {
   const SettingsView({
     required this.settings,
@@ -310,14 +311,18 @@ class SettingsView extends StatefulWidget {
     required this.onChangeShelfPreset,
     required this.onApplyCustomShelfTitle,
     required this.onChangeLocale,
+    required this.onToggleArtisanalSkins,
+    required this.onSetAlbumSkinOverride,
     required this.onOpenSkinsCatalog,
     required this.onOpenAlbum,
     required this.onChangeCloseToTray,
     required this.onHideToTrayNow,
     required this.onToggleDiscordEnabled,
     required this.onApplyDiscordAppId,
+    required this.onSaveDiscordCover,
     required this.onDiscordManualSync,
     required this.onDiscordClear,
+    this.discordCoverService,
     super.key,
   });
 
@@ -332,14 +337,20 @@ class SettingsView extends StatefulWidget {
   final ValueChanged<ShelfTitlePreset> onChangeShelfPreset;
   final ValueChanged<String> onApplyCustomShelfTitle;
   final ValueChanged<AppLocale> onChangeLocale;
+  final ValueChanged<bool> onToggleArtisanalSkins;
+  final Future<void> Function(String albumId, AlbumSkinId? skinId)
+  onSetAlbumSkinOverride;
   final VoidCallback onOpenSkinsCatalog;
   final ValueChanged<Album> onOpenAlbum;
   final ValueChanged<bool> onChangeCloseToTray;
   final VoidCallback onHideToTrayNow;
   final ValueChanged<bool> onToggleDiscordEnabled;
   final ValueChanged<String> onApplyDiscordAppId;
+  final Future<bool> Function(String albumId, String? rawValue)
+  onSaveDiscordCover;
   final VoidCallback onDiscordManualSync;
   final VoidCallback onDiscordClear;
+  final DiscordCoverService? discordCoverService;
 
   @override
   State<SettingsView> createState() => _SettingsViewState();
@@ -350,6 +361,9 @@ class _SettingsViewState extends State<SettingsView> {
       SmoothDesktopScrollController();
   late final TextEditingController _discordIdController;
   late final TextEditingController _customShelfController;
+  final Map<String, TextEditingController> _coverControllers =
+      <String, TextEditingController>{};
+  final Set<String> _invalidCoverAlbumIds = <String>{};
 
   @override
   void initState() {
@@ -360,6 +374,7 @@ class _SettingsViewState extends State<SettingsView> {
     _customShelfController = TextEditingController(
       text: widget.settings.customShelfTitle ?? '',
     );
+    _syncCoverControllers();
   }
 
   @override
@@ -375,6 +390,37 @@ class _SettingsViewState extends State<SettingsView> {
             _customShelfController.text) {
       _customShelfController.text = widget.settings.customShelfTitle ?? '';
     }
+    _syncCoverControllers();
+  }
+
+  void _syncCoverControllers() {
+    final DiscordCoverService? coverService = widget.discordCoverService;
+    final Set<String> activeAlbumIds = widget.albums
+        .map((Album a) => a.id)
+        .toSet();
+    final List<String> stale = _coverControllers.keys
+        .where((String id) => !activeAlbumIds.contains(id))
+        .toList();
+    for (final String id in stale) {
+      _coverControllers.remove(id)?.dispose();
+      _invalidCoverAlbumIds.remove(id);
+    }
+    for (final Album album in widget.albums) {
+      final DiscordCoverResolution? resolved = coverService?.resolveSync(
+        albumId: album.id,
+        albumTitle: album.title,
+        artist: album.artist,
+      );
+      final String? existingManual = (resolved != null && resolved.isManual)
+          ? resolved.largeImageKey
+          : null;
+      final TextEditingController? existing = _coverControllers[album.id];
+      if (existing == null) {
+        _coverControllers[album.id] = TextEditingController(
+          text: existingManual ?? '',
+        );
+      }
+    }
   }
 
   @override
@@ -382,7 +428,46 @@ class _SettingsViewState extends State<SettingsView> {
     _scrollController.dispose();
     _discordIdController.dispose();
     _customShelfController.dispose();
+    for (final TextEditingController ctrl in _coverControllers.values) {
+      ctrl.dispose();
+    }
     super.dispose();
+  }
+
+  String _skinDisplayLabel(AlbumSkinId id, AppStrings strings) {
+    return switch (id) {
+      AlbumSkinId.deadwaxCore => strings.skinModeCoreDisabled,
+      AlbumSkinId.nostalgiaUltra => ThemeEngine.nostalgiaUltra.displayName,
+      AlbumSkinId.unreleasedMisc => ThemeEngine.unreleasedMisc.displayName,
+      AlbumSkinId.endless => ThemeEngine.endless.displayName,
+    };
+  }
+
+  Future<void> _handleSaveDiscordCover(Album album) async {
+    final TextEditingController ctrl = _coverControllers[album.id]!;
+    final String raw = ctrl.text.trim();
+    final bool ok = await widget.onSaveDiscordCover(album.id, raw);
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      if (ok) {
+        _invalidCoverAlbumIds.remove(album.id);
+      } else {
+        _invalidCoverAlbumIds.add(album.id);
+      }
+    });
+  }
+
+  Future<void> _handleClearDiscordCover(Album album) async {
+    _coverControllers[album.id]?.clear();
+    await widget.onSaveDiscordCover(album.id, null);
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _invalidCoverAlbumIds.remove(album.id);
+    });
   }
 
   @override
@@ -536,7 +621,7 @@ class _SettingsViewState extends State<SettingsView> {
             Container(height: 1, color: tokens.borderHairline),
             const SizedBox(height: 24),
 
-            // 1c. Theme Engine & Artisanal Skins (entry point for mobile & S-05 overrides)
+            // 1c. Theme Engine & Artisanal Skins (global toggle + per-album overrides)
             _SectionHeader(
               title: strings.settingsSkinsTitle,
               tokens: tokens,
@@ -550,7 +635,41 @@ class _SettingsViewState extends State<SettingsView> {
                 height: 1.45,
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        strings.artisanalSkinsGlobalToggleLabel,
+                        style: tokens.ui(size: 14, weight: FontWeight.w500),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        strings.artisanalSkinsGlobalToggleSubtitle,
+                        style: tokens.ui(
+                          size: 12,
+                          color: tokens.inkSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Switch(
+                  key: const Key('global-artisanal-skins-switch'),
+                  mouseCursor: SystemMouseCursors.click,
+                  value: widget.settings.artisanalSkinsEnabled,
+                  activeThumbColor: tokens.accentInverse,
+                  activeTrackColor: tokens.accentPrimary,
+                  inactiveThumbColor: tokens.inkSecondary,
+                  inactiveTrackColor: tokens.bgElevated,
+                  onChanged: widget.onToggleArtisanalSkins,
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -604,6 +723,43 @@ class _SettingsViewState extends State<SettingsView> {
                 ),
               ),
             ),
+            const SizedBox(height: 18),
+            Text(
+              strings.perAlbumSkinsHeader,
+              style: tokens.mono(
+                size: 10,
+                weight: FontWeight.w600,
+                color: tokens.inkMuted,
+                letterSpacing: 1.1,
+              ),
+            ),
+            const SizedBox(height: 8),
+            if (widget.albums.isEmpty)
+              Text(
+                strings.perAlbumSkinsEmpty,
+                style: tokens.ui(size: 12.5, color: tokens.inkMuted),
+              )
+            else
+              Opacity(
+                opacity: widget.settings.artisanalSkinsEnabled ? 1.0 : 0.55,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    Container(height: 1, color: tokens.borderHairline),
+                    for (final Album album in widget.albums)
+                      _AlbumSkinOverrideRow(
+                        key: ValueKey<String>('skin-override-row-${album.id}'),
+                        album: album,
+                        tokens: tokens,
+                        strings: strings,
+                        skinDisplayLabel: (AlbumSkinId id) =>
+                            _skinDisplayLabel(id, strings),
+                        onChanged: (AlbumSkinId? chosen) =>
+                            widget.onSetAlbumSkinOverride(album.id, chosen),
+                      ),
+                  ],
+                ),
+              ),
 
             const SizedBox(height: 28),
             Container(height: 1, color: tokens.borderHairline),
@@ -654,12 +810,16 @@ class _SettingsViewState extends State<SettingsView> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
                         Text(
-                          strings.closeToTrayLabel,
+                          widget.settings.closeToTray
+                              ? strings.closeToTrayLabel
+                              : strings.closeToTrayDisabledLabel,
                           style: tokens.ui(size: 14, weight: FontWeight.w500),
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          strings.closeToTraySubtitle,
+                          widget.settings.closeToTray
+                              ? strings.closeToTraySubtitle
+                              : strings.closeToTrayDisabledSubtitle,
                           style: tokens.ui(
                             size: 12,
                             color: tokens.inkSecondary,
@@ -879,6 +1039,55 @@ class _SettingsViewState extends State<SettingsView> {
                   letterSpacing: 0.3,
                 ),
               ),
+              if (widget.discordCoverService != null) ...<Widget>[
+                const SizedBox(height: 20),
+                Container(height: 1, color: tokens.borderHairline),
+                const SizedBox(height: 16),
+                Text(
+                  strings.discordCustomCoversTitle,
+                  style: tokens.mono(
+                    size: 10,
+                    weight: FontWeight.w600,
+                    color: tokens.inkMuted,
+                    letterSpacing: 1.1,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  strings.discordCustomCoversSubtitle,
+                  style: tokens.ui(
+                    size: 12,
+                    color: tokens.inkSecondary,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                if (widget.albums.isNotEmpty)
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      Container(height: 1, color: tokens.borderHairline),
+                      for (final Album album in widget.albums)
+                        _DiscordAlbumCoverRow(
+                          key: ValueKey<String>(
+                            'discord-cover-row-${album.id}',
+                          ),
+                          album: album,
+                          controller: _coverControllers[album.id]!,
+                          resolution: widget.discordCoverService!.resolveSync(
+                            albumId: album.id,
+                            albumTitle: album.title,
+                            artist: album.artist,
+                          ),
+                          hasError: _invalidCoverAlbumIds.contains(album.id),
+                          tokens: tokens,
+                          strings: strings,
+                          onSave: () => _handleSaveDiscordCover(album),
+                          onClear: () => _handleClearDiscordCover(album),
+                        ),
+                    ],
+                  ),
+              ],
             ],
             const SizedBox(height: 36),
           ],
@@ -1053,6 +1262,365 @@ class _SettingsSkinChip extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _AlbumSkinOverrideRow extends StatelessWidget {
+  const _AlbumSkinOverrideRow({
+    required this.album,
+    required this.tokens,
+    required this.strings,
+    required this.skinDisplayLabel,
+    required this.onChanged,
+    super.key,
+  });
+
+  final Album album;
+  final DeadwaxTokens tokens;
+  final AppStrings strings;
+  final String Function(AlbumSkinId id) skinDisplayLabel;
+  final Future<void> Function(AlbumSkinId? skinId) onChanged;
+
+  static const String _autoValue = '__auto__';
+
+  @override
+  Widget build(BuildContext context) {
+    final String currentValue = album.isSkinOverridden
+        ? album.resolvedSkinId.id
+        : _autoValue;
+    final AlbumSkinId autoDetected = SkinResolver.detectAutomaticSkin(
+      albumTitle: album.title,
+      artist: album.artist,
+    );
+    final String autoLabel = autoDetected.isArtisanal
+        ? '${strings.skinModeAutomatic} (${ThemeEngine.specForId(autoDetected).displayName})'
+        : strings.skinModeAutomatic;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 11),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: tokens.borderHairline)),
+      ),
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          final bool compact = constraints.maxWidth < 520;
+          final Widget titleCol = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  Text(
+                    album.catalogNumber ?? 'DW-000',
+                    style: tokens.mono(
+                      size: 9.5,
+                      color: tokens.inkMuted,
+                      letterSpacing: 0.8,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 1,
+                    ),
+                    decoration: BoxDecoration(
+                      border: Border.all(
+                        color: album.isSkinOverridden
+                            ? tokens.inkPrimary.withValues(alpha: 0.45)
+                            : tokens.borderHairline,
+                      ),
+                    ),
+                    child: Text(
+                      album.isSkinOverridden
+                          ? strings.skinManualOverrideBadge
+                          : strings.skinAutoBadge,
+                      style: tokens.mono(
+                        size: 8.5,
+                        color: album.isSkinOverridden
+                            ? tokens.inkPrimary
+                            : tokens.inkMuted,
+                        letterSpacing: 0.7,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                album.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: tokens.ui(
+                  size: 13.5,
+                  weight: FontWeight.w600,
+                  color: tokens.inkPrimary,
+                ),
+              ),
+              if (album.artist.trim().isNotEmpty)
+                Text(
+                  album.artist.trim(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: tokens.ui(size: 12, color: tokens.inkSecondary),
+                ),
+            ],
+          );
+
+          final Widget selector = Container(
+            height: 36,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+              color: tokens.bgSurface,
+              border: Border.all(color: tokens.borderHairline),
+              borderRadius: const BorderRadius.all(Radius.circular(2)),
+            ),
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<String>(
+                key: ValueKey<String>('skin-override-dropdown-${album.id}'),
+                value: currentValue,
+                isExpanded: true,
+                dropdownColor: tokens.bgSurface,
+                iconEnabledColor: tokens.inkSecondary,
+                style: tokens.mono(size: 11, color: tokens.inkPrimary),
+                items: <DropdownMenuItem<String>>[
+                  DropdownMenuItem<String>(
+                    value: _autoValue,
+                    child: Text(
+                      autoLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: tokens.mono(size: 11, color: tokens.inkPrimary),
+                    ),
+                  ),
+                  for (final AlbumSkinId skinId in AlbumSkinId.values)
+                    DropdownMenuItem<String>(
+                      value: skinId.id,
+                      child: Text(
+                        skinDisplayLabel(skinId),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: tokens.mono(size: 11, color: tokens.inkPrimary),
+                      ),
+                    ),
+                ],
+                onChanged: (String? next) {
+                  if (next == null) {
+                    return;
+                  }
+                  if (next == _autoValue) {
+                    onChanged(null);
+                  } else {
+                    final AlbumSkinId? parsed = AlbumSkinId.fromId(next);
+                    if (parsed != null) {
+                      onChanged(parsed);
+                    }
+                  }
+                },
+              ),
+            ),
+          );
+
+          if (compact) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                titleCol,
+                const SizedBox(height: 8),
+                selector,
+              ],
+            );
+          }
+
+          return Row(
+            children: <Widget>[
+              Expanded(child: titleCol),
+              const SizedBox(width: 14),
+              SizedBox(
+                width: 250,
+                child: selector,
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _DiscordAlbumCoverRow extends StatelessWidget {
+  const _DiscordAlbumCoverRow({
+    required this.album,
+    required this.controller,
+    required this.resolution,
+    required this.hasError,
+    required this.tokens,
+    required this.strings,
+    required this.onSave,
+    required this.onClear,
+    super.key,
+  });
+
+  final Album album;
+  final TextEditingController controller;
+  final DiscordCoverResolution resolution;
+  final bool hasError;
+  final DeadwaxTokens tokens;
+  final AppStrings strings;
+  final VoidCallback onSave;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final String sourceLabel = switch (resolution.source) {
+      DiscordCoverSource.manual => strings.discordCoverSourceManual,
+      DiscordCoverSource.coverArtArchive => strings.discordCoverSourceArchive,
+      DiscordCoverSource.fallback => strings.discordCoverSourceFallback,
+    };
+    final Color sourceColor = switch (resolution.source) {
+      DiscordCoverSource.manual => tokens.stateLive,
+      DiscordCoverSource.coverArtArchive => tokens.inkPrimary,
+      DiscordCoverSource.fallback => tokens.inkMuted,
+    };
+
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: tokens.borderHairline)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  '${album.catalogNumber ?? 'DW-000'} · ${album.title}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: tokens.ui(
+                    size: 13,
+                    weight: FontWeight.w600,
+                    color: tokens.inkPrimary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  border: Border.all(
+                    color: sourceColor.withValues(alpha: 0.55),
+                  ),
+                ),
+                child: Text(
+                  sourceLabel,
+                  style: tokens.mono(
+                    size: 8.5,
+                    weight: FontWeight.w600,
+                    color: sourceColor,
+                    letterSpacing: 0.8,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: TextField(
+                  key: ValueKey<String>('discord-cover-input-${album.id}'),
+                  controller: controller,
+                  onSubmitted: (_) => onSave(),
+                  style: tokens.mono(size: 11, color: tokens.inkPrimary),
+                  decoration: InputDecoration(
+                    hintText: strings.discordCoverUrlHint,
+                    hintStyle: tokens.mono(size: 10.5, color: tokens.inkMuted),
+                    isDense: true,
+                    filled: true,
+                    fillColor: tokens.bgSurface,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 10,
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: const BorderRadius.all(Radius.circular(2)),
+                      borderSide: BorderSide(
+                        color: hasError
+                            ? tokens.stateWarn
+                            : tokens.borderHairline,
+                      ),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: const BorderRadius.all(Radius.circular(2)),
+                      borderSide: BorderSide(
+                        color: hasError
+                            ? tokens.stateWarn
+                            : tokens.inkSecondary,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                height: 36,
+                child: OutlinedButton(
+                  key: ValueKey<String>('discord-cover-save-${album.id}'),
+                  onPressed: onSave,
+                  style: OutlinedButton.styleFrom(
+                    enabledMouseCursor: SystemMouseCursors.click,
+                    foregroundColor: tokens.inkPrimary,
+                    side: BorderSide(color: tokens.borderHairline),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    shape: const RoundedRectangleBorder(
+                      borderRadius: BorderRadius.all(Radius.circular(2)),
+                    ),
+                  ),
+                  child: Text(
+                    strings.discordCoverSaveAction,
+                    style: tokens.mono(size: 10.5, color: tokens.inkPrimary),
+                  ),
+                ),
+              ),
+              if (resolution.isManual || controller.text.trim().isNotEmpty) ...<Widget>[
+                const SizedBox(width: 6),
+                SizedBox(
+                  height: 36,
+                  child: OutlinedButton(
+                    key: ValueKey<String>('discord-cover-clear-${album.id}'),
+                    onPressed: onClear,
+                    style: OutlinedButton.styleFrom(
+                      enabledMouseCursor: SystemMouseCursors.click,
+                      foregroundColor: tokens.inkSecondary,
+                      side: BorderSide(color: tokens.borderHairline),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      shape: const RoundedRectangleBorder(
+                        borderRadius: BorderRadius.all(Radius.circular(2)),
+                      ),
+                    ),
+                    child: Text(
+                      strings.discordCoverClearAction,
+                      style: tokens.mono(
+                        size: 10.5,
+                        color: tokens.inkSecondary,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          if (hasError) ...<Widget>[
+            const SizedBox(height: 6),
+            Text(
+              strings.discordCoverInvalidNotice,
+              style: tokens.mono(size: 10, color: tokens.stateWarn),
+            ),
+          ],
+        ],
       ),
     );
   }

@@ -353,37 +353,46 @@ class _UpNextQueuePanelState extends State<UpNextQueuePanel> {
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Text(
+            child: Builder(
+              builder: (BuildContext _) {
+                final ParsedTrackTitle parsed = TitleFeaturingParser.parse(
                   track.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: tokens.ui(
-                    size: 13.5,
-                    weight: FontWeight.w600,
-                    color: tokens.inkPrimary,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  <String>[
-                    if (track.artist.trim().isNotEmpty)
-                      track.artist.trim()
-                    else
-                      strings.unknownArtist,
-                    if (track.album.trim().isNotEmpty) track.album.trim(),
-                  ].join(' · '),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: tokens.ui(
-                    size: 11.5,
-                    color: tokens.inkSecondary,
-                  ),
-                ),
-              ],
+                );
+                final String artistLine = TitleFeaturingParser.formatArtistLine(
+                  artist: track.artist,
+                  featuredArtists: parsed.featuredArtists,
+                  fallbackArtist: strings.unknownArtist,
+                );
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Text(
+                      parsed.cleanTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: tokens.ui(
+                        size: 13.5,
+                        weight: FontWeight.w600,
+                        color: tokens.inkPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      <String>[
+                        if (artistLine.isNotEmpty) artistLine,
+                        if (track.album.trim().isNotEmpty) track.album.trim(),
+                      ].join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: tokens.ui(
+                        size: 11.5,
+                        color: tokens.inkSecondary,
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
           ),
           if (track.durationMs != null && track.durationMs! > 0) ...<Widget>[
@@ -457,36 +466,48 @@ class _UpNextQueuePanelState extends State<UpNextQueuePanel> {
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Text(
+                  child: Builder(
+                    builder: (BuildContext _) {
+                      final ParsedTrackTitle parsed = TitleFeaturingParser.parse(
                         track.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: tokens.ui(
-                          size: 13.5,
-                          color: !track.isAvailable
-                              ? tokens.stateWarn
-                              : tokens.inkPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        <String>[
-                          if (track.artist.trim().isNotEmpty)
-                            track.artist.trim(),
-                          if (track.album.trim().isNotEmpty) track.album.trim(),
-                        ].join(' · '),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: tokens.ui(
-                          size: 11.5,
-                          color: tokens.inkSecondary,
-                        ),
-                      ),
-                    ],
+                      );
+                      final String artistLine =
+                          TitleFeaturingParser.formatArtistLine(
+                            artist: track.artist,
+                            featuredArtists: parsed.featuredArtists,
+                          );
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Text(
+                            parsed.cleanTitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: tokens.ui(
+                              size: 13.5,
+                              color: !track.isAvailable
+                                  ? tokens.stateWarn
+                                  : tokens.inkPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            <String>[
+                              if (artistLine.isNotEmpty) artistLine,
+                              if (track.album.trim().isNotEmpty)
+                                track.album.trim(),
+                            ].join(' · '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: tokens.ui(
+                              size: 11.5,
+                              color: tokens.inkSecondary,
+                            ),
+                          ),
+                        ],
+                      );
+                    },
                   ),
                 ),
                 if (track.durationMs != null &&

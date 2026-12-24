@@ -55,7 +55,13 @@ Future<void> main() async {
       await MediaKitAudioEngineService.create();
   await audioService.setVolume(hydratedSettings.effectiveVolume);
 
+  final DiscordCoverService discordCoverService = DiscordCoverService(
+    storageDirectory: appDataDir,
+  );
+  await discordCoverService.initialize();
+
   final DiscordRpcService discordService = DiscordRpcService(
+    coverService: discordCoverService,
     initialClientId: effectiveDiscordAppId,
     initialEnabled: hydratedSettings.discordRpcEnabled,
   );
@@ -83,6 +89,7 @@ Future<void> main() async {
       coordinator: coordinator,
       audioController: audioService,
       discordController: discordService,
+      discordCoverService: discordCoverService,
       scannerService: scannerService,
       storageService: settingsStorage,
       trayService: trayService,
@@ -121,12 +128,14 @@ class DeadwaxApp extends StatefulWidget {
     required this.systemLocale,
     required this.isDesktopPlatform,
     required this.onPickMusicDirectory,
+    this.discordCoverService,
     super.key,
   });
 
   final PlaybackCoordinator coordinator;
   final AudioEngineController audioController;
   final DiscordRpcController discordController;
+  final DiscordCoverService? discordCoverService;
   final LibraryScannerService scannerService;
   final SettingsStorageService storageService;
   final DesktopTrayService trayService;
@@ -148,6 +157,7 @@ class _DeadwaxAppState extends State<DeadwaxApp> {
     unawaited(widget.trayService.dispose());
     unawaited(widget.scannerService.dispose());
     unawaited(widget.discordController.dispose());
+    unawaited(widget.discordCoverService?.dispose());
     unawaited(widget.audioController.dispose());
     super.dispose();
   }
@@ -163,6 +173,7 @@ class _DeadwaxAppState extends State<DeadwaxApp> {
         scannerService: widget.scannerService,
         storageService: widget.storageService,
         discordController: widget.discordController,
+        discordCoverService: widget.discordCoverService,
         trayService: widget.trayService,
         androidStorageService: widget.androidStorageService,
         initialSettings: widget.initialSettings,

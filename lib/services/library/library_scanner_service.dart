@@ -53,6 +53,7 @@ final class _DiscoveredDirectoryContents {
   final List<File> imageFiles = <File>[];
   final List<File> lrcFiles = <File>[];
   final List<File> docFiles = <File>[];
+  final List<File> chapterFiles = <File>[];
 }
 
 /// Platform I/O adapter scanning local folders, reading binary audio tags
@@ -183,6 +184,8 @@ final class LibraryScannerService {
     int scannedAudio = 0;
 
     final List<ScannedTrackInput> scannedInputs = <ScannedTrackInput>[];
+    final Map<String, ScannedTrackInput> scannedAudioByLowerPath =
+        <String, ScannedTrackInput>{};
     final Map<String, CachedAudioFileEntry> nextCachedFiles =
         <String, CachedAudioFileEntry>{};
     final Map<String, EmbeddedArtworkData> pendingEmbeddedArtwork =
@@ -284,12 +287,10 @@ final class LibraryScannerService {
               )
             : null;
 
-        scannedInputs.add(
-          ScannedTrackInput(
-            track: reusedTrack,
-            albumFolderPath: albumFolderPath,
-            embeddedArtwork: cachedArtCandidate,
-          ),
+        scannedAudioByLowerPath[cacheKey] = ScannedTrackInput(
+          track: reusedTrack,
+          albumFolderPath: albumFolderPath,
+          embeddedArtwork: cachedArtCandidate,
         );
         nextCachedFiles[cacheKey] = CachedAudioFileEntry(
           filePath: filePath,
@@ -348,12 +349,10 @@ final class LibraryScannerService {
         );
       }
 
-      scannedInputs.add(
-        ScannedTrackInput(
-          track: track,
-          albumFolderPath: albumFolderPath,
-          embeddedArtwork: embeddedCandidate,
-        ),
+      scannedAudioByLowerPath[cacheKey] = ScannedTrackInput(
+        track: track,
+        albumFolderPath: albumFolderPath,
+        embeddedArtwork: embeddedCandidate,
       );
       nextCachedFiles[cacheKey] = CachedAudioFileEntry(
         filePath: filePath,
@@ -368,6 +367,127 @@ final class LibraryScannerService {
       );
 
       scannedAudio++;
+    }
+
+    // Expand `.cue` and explicit chapter sheets into virtual tracks (SPEC Rule 11)
+    // without duplicating the underlying single audio file on disk.
+    final Set<String> consumedAudioKeys = <String>{};
+    for (final MapEntry<String, _DiscoveredDirectoryContents> entry
+        in directories.entries) {
+      final _DiscoveredDirectoryContents contents = entry.value;
+      if (contents.chapterFiles.isEmpty || contents.audioFiles.isEmpty) {
+        continue;
+      }
+
+      final List<File> sortedChapterFiles = List<File>.of(contents.chapterFiles)
+        ..sort((File a, File b) {
+          final int prioA = isSupportedCuePath(a.path) ? 0 : 1;
+          final int prioB = isSupportedCuePath(b.path) ? 0 : 1;
+          if (prioA != prioB) {
+            return prioA.compareTo(prioB);
+          }
+          return a.path.toLowerCase().compareTo(b.path.toLowerCase());
+        });
+
+      final List<String> dirAudioPaths = contents.audioFiles
+          .map((File f) => f.path)
+          .toList();
+      final Map<String, String> dirLyricsByStem =
+          lyricsLookupByDir[entry.key] ?? const <String, String>{};
+
+      for (final File chapterFile in sortedChapterFiles) {
+        final String rawContent;
+        try {
+          rawContent = await _readTextFileWithFallback(chapterFile);
+        } catch (_) {
+          continue;
+        }
+        final CueSheet sheet = CueSheetParser.parseForPath(
+          filePath: chapterFile.path,
+          content: rawContent,
+        );
+        if (sheet.isEmpty) {
+          continue;
+        }
+
+        final String? primaryMatchedPath =
+            CueSheetParser.matchReferencedAudioPath(
+              referencedFileName:
+                  sheet.primaryFileName ?? sheet.tracks.first.fileName,
+              availableAudioPaths: dirAudioPaths,
+            );
+        if (primaryMatchedPath == null) {
+          continue;
+        }
+        final String primaryKey = normalizePathSeparators(
+          primaryMatchedPath,
+        ).toLowerCase();
+        if (consumedAudioKeys.contains(primaryKey)) {
+          continue;
+        }
+        final ScannedTrackInput? primaryInput =
+            scannedAudioByLowerPath[primaryKey];
+        if (primaryInput == null) {
+          continue;
+        }
+
+        final List<AudioTrack> virtualTracks = CueSheetParser.buildVirtualTracks(
+          sheet: sheet,
+          cueSheetPath: chapterFile.path,
+          sourceTrack: primaryInput.track,
+          resolveTrackForFileName: (String? refFileName) {
+            final String? matched = CueSheetParser.matchReferencedAudioPath(
+              referencedFileName: refFileName,
+              availableAudioPaths: dirAudioPaths,
+              allowSingleFileFallback: sheet.referencedFileNames.length <= 1,
+            );
+            if (matched == null) {
+              return null;
+            }
+            return scannedAudioByLowerPath[normalizePathSeparators(
+                  matched,
+                ).toLowerCase()]
+                ?.track;
+          },
+        );
+
+        if (virtualTracks.isEmpty) {
+          continue;
+        }
+
+        for (final AudioTrack vTrack in virtualTracks) {
+          final String vKey = normalizePathSeparators(
+            vTrack.filePath,
+          ).toLowerCase();
+          consumedAudioKeys.add(vKey);
+          final ScannedTrackInput? sourceInput = scannedAudioByLowerPath[vKey];
+
+          // Match chapter-specific lyrics if present (e.g., `At Your Best.lrc`),
+          // avoiding attaching unrelated container lyrics blindly.
+          final String? chapterLyrics =
+              dirLyricsByStem[vTrack.title.trim().toLowerCase()];
+
+          scannedInputs.add(
+            ScannedTrackInput(
+              track: vTrack.copyWith(
+                lyricsPath: chapterLyrics,
+                clearLyricsPath: chapterLyrics == null,
+              ),
+              albumFolderPath:
+                  sourceInput?.albumFolderPath ?? primaryInput.albumFolderPath,
+              embeddedArtwork:
+                  sourceInput?.embeddedArtwork ?? primaryInput.embeddedArtwork,
+            ),
+          );
+        }
+      }
+    }
+
+    for (final MapEntry<String, ScannedTrackInput> entry
+        in scannedAudioByLowerPath.entries) {
+      if (!consumedAudioKeys.contains(entry.key)) {
+        scannedInputs.add(entry.value);
+      }
     }
 
     // Build folder extras (folder covers + liner notes) only for directories
@@ -721,6 +841,11 @@ final class LibraryScannerService {
           directories
               .putIfAbsent(dirKey, _DiscoveredDirectoryContents.new)
               .lrcFiles
+              .add(entity);
+        } else if (isSupportedChapterSheetPath(path)) {
+          directories
+              .putIfAbsent(dirKey, _DiscoveredDirectoryContents.new)
+              .chapterFiles
               .add(entity);
         } else if (isSupportedLinerNotePath(path)) {
           directories

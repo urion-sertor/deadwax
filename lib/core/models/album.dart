@@ -1,4 +1,5 @@
 import '../artwork/artwork_resolver.dart';
+import '../metadata/metadata_normalizer.dart';
 import 'album_skin_id.dart';
 import 'audio_track.dart';
 import 'liner_note.dart';
@@ -179,6 +180,25 @@ final class Album {
     0,
     (int sum, DiscGroup group) => sum + group.totalDurationMs,
   );
+
+  /// `true` when this album consists of virtual `.cue` / chapter tracks backed
+  /// by a single continuous audio file on disk.
+  bool get isSingleFileCueAlbum {
+    final List<AudioTrack> flat = tracks;
+    if (flat.isEmpty || !flat.every((AudioTrack t) => t.isVirtualChapter)) {
+      return false;
+    }
+    final String firstPath = normalizePathSeparators(
+      flat.first.filePath,
+    ).toLowerCase();
+    return flat.every(
+      (AudioTrack t) =>
+          normalizePathSeparators(t.filePath).toLowerCase() == firstPath,
+    );
+  }
+
+  /// `true` when at least one track in this album comes from a `.cue` / chapter sheet.
+  bool get hasVirtualChapters => tracks.any((AudioTrack t) => t.isVirtualChapter);
 
   bool get hasArtwork => artwork != null && artwork!.hasFile;
 

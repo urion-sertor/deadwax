@@ -45,6 +45,7 @@ final class AlbumSkinContext {
     this.selectedDiscNumber,
     this.onSelectDiscNumber,
     this.onOpenLinerNotes,
+    this.onSelectChapterIndex,
   });
 
   final Album? album;
@@ -57,6 +58,7 @@ final class AlbumSkinContext {
   final int? selectedDiscNumber;
   final ValueChanged<int?>? onSelectDiscNumber;
   final VoidCallback? onOpenLinerNotes;
+  final ValueChanged<int>? onSelectChapterIndex;
 }
 
 /// Extensible contract implemented by every Deadwax album skin (`DESIGN.md` 3).

@@ -418,5 +418,33 @@ void main() {
       await coordinator.togglePlayPause();
       expect(coordinator.state.playback.status, equals(PlaybackStatus.playing));
     });
+
+    test('scrubbing to the very end advances to next track (or restarts in Repeat One) and manual Skip Next wraps from last track', () async {
+      final AudioTrack t1 = makeTrack(1);
+      final AudioTrack t2 = makeTrack(2);
+      await coordinator.playTracks(<AudioTrack>[t1, t2]);
+
+      // Scrubbing to end of Track 1 (180000ms) advances cleanly to Track 2.
+      await coordinator.seek(const Duration(milliseconds: 180000));
+      expect(coordinator.state.queue.currentTrack?.title, equals('Track 2'));
+
+      // On last track (Track 2) with RepeatMode.off, manual skipNext wraps to Track 1!
+      await coordinator.skipNext();
+      expect(coordinator.state.queue.currentTrack?.title, equals('Track 1'));
+
+      // In RepeatMode.one, scrubbing to the end restarts the current track at 00:00,
+      // while manual skipNext on the last track still wraps back to Track 1.
+      await coordinator.jumpToQueueIndex(1);
+      await coordinator.cycleRepeatMode(); // all
+      await coordinator.cycleRepeatMode(); // one
+      expect(coordinator.state.queue.repeatMode, equals(RepeatMode.one));
+
+      await coordinator.seek(const Duration(milliseconds: 180000));
+      expect(coordinator.state.queue.currentTrack?.title, equals('Track 2'));
+      expect(coordinator.state.playback.positionMs, equals(0));
+
+      await coordinator.skipNext();
+      expect(coordinator.state.queue.currentTrack?.title, equals('Track 1'));
+    });
   });
 }

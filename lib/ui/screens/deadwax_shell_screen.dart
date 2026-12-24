@@ -44,6 +44,7 @@ class DeadwaxShellScreen extends StatefulWidget {
     required this.systemLocale,
     required this.isDesktopPlatform,
     required this.onPickMusicDirectory,
+    this.discordCoverService,
     super.key,
   });
 
@@ -51,6 +52,7 @@ class DeadwaxShellScreen extends StatefulWidget {
   final LibraryScannerService scannerService;
   final SettingsStorageService storageService;
   final DiscordRpcController discordController;
+  final DiscordCoverService? discordCoverService;
   final DesktopTrayService trayService;
   final AndroidStorageService androidStorageService;
   final AppSettings initialSettings;
@@ -86,17 +88,21 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
 
   StreamSubscription<PlaybackCoordinatorState>? _coordSub;
   StreamSubscription<DiscordRpcSnapshot>? _discordSub;
+  StreamSubscription<void>? _discordCoversSub;
   StreamSubscription<LibraryScanProgress>? _scanSub;
   StreamSubscription<DesktopShellCommand>? _trayCmdSub;
 
-  final FocusNode _keyboardFocusNode = FocusNode(
-    debugLabel: 'DeadwaxKeyboardFocus',
-  );
+  bool _globalKeyboardHandlerAttached = false;
+  bool _swallowedSpaceDown = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (widget.isDesktopPlatform) {
+      HardwareKeyboard.instance.addHandler(_handleGlobalKeyEvent);
+      _globalKeyboardHandlerAttached = true;
+    }
     _settings = widget.initialSettings;
     _library = widget.initialLibrary;
     _coordState = widget.coordinator.state;
@@ -158,6 +164,12 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
       });
     });
 
+    _discordCoversSub = widget.discordCoverService?.changesStream.listen((_) {
+      if (mounted) {
+        setState(() {});
+      }
+    });
+
     _scanSub = widget.scannerService.progressStream.listen((
       LibraryScanProgress next,
     ) {
@@ -188,14 +200,30 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
   }
 
   @override
+  void didUpdateWidget(covariant DeadwaxShellScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isDesktopPlatform && !_globalKeyboardHandlerAttached) {
+      HardwareKeyboard.instance.addHandler(_handleGlobalKeyEvent);
+      _globalKeyboardHandlerAttached = true;
+    } else if (!widget.isDesktopPlatform && _globalKeyboardHandlerAttached) {
+      HardwareKeyboard.instance.removeHandler(_handleGlobalKeyEvent);
+      _globalKeyboardHandlerAttached = false;
+    }
+  }
+
+  @override
   void dispose() {
+    if (_globalKeyboardHandlerAttached) {
+      HardwareKeyboard.instance.removeHandler(_handleGlobalKeyEvent);
+      _globalKeyboardHandlerAttached = false;
+    }
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_coordSub?.cancel());
     unawaited(_discordSub?.cancel());
+    unawaited(_discordCoversSub?.cancel());
     unawaited(_scanSub?.cancel());
     unawaited(_trayCmdSub?.cancel());
     _livePlaybackNotifier.dispose();
-    _keyboardFocusNode.dispose();
     super.dispose();
   }
 
@@ -338,6 +366,13 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
     if (active == null) {
       return null;
     }
+    for (final Album album in _library.albums) {
+      for (final AudioTrack t in album.tracks) {
+        if (t.id == active.id) {
+          return album;
+        }
+      }
+    }
     final String targetPath = normalizePathSeparators(
       active.filePath,
     ).toLowerCase();
@@ -435,6 +470,49 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
         ? AppLocale.es
         : AppLocale.en;
     await _handleChangeLocale(next);
+  }
+
+  Future<void> _handleSetAlbumSkinOverride(
+    String albumId,
+    AlbumSkinId? skinId,
+  ) async {
+    final LibrarySnapshot updated = await widget.scannerService.setSkinOverride(
+      albumId,
+      skinId,
+    );
+    if (!mounted) {
+      return;
+    }
+    if (updated.albums.isNotEmpty) {
+      setState(() {
+        _library = updated;
+      });
+      return;
+    }
+    // Fallback for in-memory test libraries not yet persisted in index store.
+    final List<Album> nextAlbums = _library.albums.map((Album album) {
+      if (album.id != albumId) {
+        return album;
+      }
+      final SkinResolutionResult resolved = SkinResolver.resolve(
+        albumId: album.id,
+        albumTitle: album.title,
+        artist: album.artist,
+        directOverride: skinId,
+      );
+      return album.copyWith(
+        resolvedSkinId: resolved.skinId,
+        isSkinOverridden: resolved.isOverridden,
+      );
+    }).toList();
+    setState(() {
+      _library = LibrarySnapshot(
+        rootFolders: _library.rootFolders,
+        albums: nextAlbums,
+        scannedAtMs: _library.scannedAtMs,
+        cachedFiles: _library.cachedFiles,
+      );
+    });
   }
 
   Future<void> _handleAddMusicFolder() async {
@@ -542,53 +620,86 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
     return ctx.findAncestorWidgetOfExactType<EditableText>() != null;
   }
 
-  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
-    if (!widget.isDesktopPlatform || event is! KeyDownEvent) {
-      return KeyEventResult.ignored;
-    }
-    if (_isTextInputFocused()) {
-      return KeyEventResult.ignored;
+  bool _handleGlobalKeyEvent(KeyEvent event) {
+    if (!mounted || !widget.isDesktopPlatform) {
+      return false;
     }
 
     final LogicalKeyboardKey key = event.logicalKey;
+
+    // Swallow the matching KeyRepeat/KeyUp after we handled a Space KeyDown so
+    // any previously focused button/switch never re-triggers on key release.
+    if (key == LogicalKeyboardKey.space && _swallowedSpaceDown) {
+      if (event is KeyUpEvent) {
+        _swallowedSpaceDown = false;
+      }
+      return true;
+    }
+
+    if (_isTextInputFocused()) {
+      return false;
+    }
+
+    // Never intercept OS window-management or browser-style modifier combos
+    // such as Alt+Space or Win+ArrowLeft/Right.
+    if (HardwareKeyboard.instance.isAltPressed ||
+        HardwareKeyboard.instance.isMetaPressed) {
+      return false;
+    }
+
+    final bool isDown = event is KeyDownEvent;
+    final bool isRepeat = event is KeyRepeatEvent;
+    if (!isDown && !isRepeat) {
+      return false;
+    }
+
     final bool ctrl = HardwareKeyboard.instance.isControlPressed;
 
-    if (key == LogicalKeyboardKey.space) {
-      unawaited(widget.coordinator.togglePlayPause());
-      return KeyEventResult.handled;
+    if (key == LogicalKeyboardKey.space && !ctrl) {
+      if (isDown) {
+        _swallowedSpaceDown = true;
+        unawaited(widget.coordinator.togglePlayPause());
+      }
+      return true;
     }
     if (key == LogicalKeyboardKey.arrowLeft) {
       if (ctrl) {
-        unawaited(widget.coordinator.skipPrevious());
+        if (isDown) {
+          unawaited(widget.coordinator.skipPrevious());
+        }
       } else {
         unawaited(
           widget.coordinator.seekRelative(const Duration(seconds: -5)),
         );
       }
-      return KeyEventResult.handled;
+      return true;
     }
     if (key == LogicalKeyboardKey.arrowRight) {
       if (ctrl) {
-        unawaited(widget.coordinator.skipNext());
+        if (isDown) {
+          unawaited(widget.coordinator.skipNext());
+        }
       } else {
         unawaited(widget.coordinator.seekRelative(const Duration(seconds: 5)));
       }
-      return KeyEventResult.handled;
+      return true;
     }
-    if (key == LogicalKeyboardKey.arrowUp) {
+    if (key == LogicalKeyboardKey.arrowUp && !ctrl) {
       unawaited(_handleVolumeChanged(_settings.volume + 0.05));
-      return KeyEventResult.handled;
+      return true;
     }
-    if (key == LogicalKeyboardKey.arrowDown) {
+    if (key == LogicalKeyboardKey.arrowDown && !ctrl) {
       unawaited(_handleVolumeChanged(_settings.volume - 0.05));
-      return KeyEventResult.handled;
+      return true;
     }
-    if (key == LogicalKeyboardKey.keyM) {
-      unawaited(_handleToggleMute());
-      return KeyEventResult.handled;
+    if (key == LogicalKeyboardKey.keyM && !ctrl) {
+      if (isDown) {
+        unawaited(_handleToggleMute());
+      }
+      return true;
     }
 
-    return KeyEventResult.ignored;
+    return false;
   }
 
   void _openMobileNowPlayingModal() {
@@ -615,6 +726,7 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
                 activeAlbum: liveAlbum,
                 activeLyrics: live.activeLyrics,
                 isLoadingLyrics: live.isLoadingLyrics,
+                artisanalSkinsEnabled: _settings.artisanalSkinsEnabled,
                 tokens: _tokens,
                 strings: _strings,
                 onClose: () => Navigator.of(routeContext).pop(),
@@ -641,14 +753,6 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
                 onAddToQueue: (AudioTrack track) {
                   unawaited(widget.coordinator.addToQueue(track));
                   _showSoberNotice(_strings.addedToQueueNotice);
-                },
-                onPlayAlbumTrackAt: (Album album, int trackIdx) {
-                  unawaited(
-                    widget.coordinator.playAlbum(
-                      album,
-                      startTrackIndex: trackIdx,
-                    ),
-                  );
                 },
               );
             },
@@ -677,6 +781,13 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
         targetState.playback.track ?? targetState.queue.currentTrack;
     if (track == null) {
       return null;
+    }
+    for (final Album album in _library.albums) {
+      for (final AudioTrack t in album.tracks) {
+        if (t.id == track.id) {
+          return album;
+        }
+      }
     }
     final String lowerPath = normalizePathSeparators(
       track.filePath,
@@ -801,22 +912,17 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
             _handleBackNavigation();
           }
         },
-        child: Focus(
-          focusNode: _keyboardFocusNode,
-          autofocus: true,
-          onKeyEvent: _handleKeyEvent,
-          child: Scaffold(
-            backgroundColor: tokens.bgCanvas,
-            body: SafeArea(
-              child: LayoutBuilder(
-                builder: (BuildContext context, BoxConstraints constraints) {
-                  final bool isDesktopWide = constraints.maxWidth >= 960;
-                  if (isDesktopWide) {
-                    return _buildDesktopLayout(tokens, strings);
-                  }
-                  return _buildMobileLayout(tokens, strings);
-                },
-              ),
+        child: Scaffold(
+          backgroundColor: tokens.bgCanvas,
+          body: SafeArea(
+            child: LayoutBuilder(
+              builder: (BuildContext context, BoxConstraints constraints) {
+                final bool isDesktopWide = constraints.maxWidth >= 960;
+                if (isDesktopWide) {
+                  return _buildDesktopLayout(tokens, strings);
+                }
+                return _buildMobileLayout(tokens, strings);
+              },
             ),
           ),
         ),
@@ -831,6 +937,7 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
       return ThemeEngine.resolveTokensForAlbum(
         activeAlbum,
         coreMode: _settings.themeMode,
+        artisanalSkinsEnabled: _settings.artisanalSkinsEnabled,
       ).tokens;
     }
     if (_destination == DeadwaxDestination.albumDetail) {
@@ -838,6 +945,7 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
       return ThemeEngine.resolveTokensForAlbum(
         selectedAlbum,
         coreMode: _settings.themeMode,
+        artisanalSkinsEnabled: _settings.artisanalSkinsEnabled,
       ).tokens;
     }
     return coreTokens;
@@ -1158,8 +1266,10 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
             badge: () {
               final int count = _library.albums
                   .where(
-                    (Album a) =>
-                        ThemeEngine.activeSpecForAlbum(a).id.isArtisanal,
+                    (Album a) => ThemeEngine.activeSpecForAlbum(
+                      a,
+                      artisanalSkinsEnabled: _settings.artisanalSkinsEnabled,
+                    ).id.isArtisanal,
                   )
                   .length;
               return count > 0 ? count.toString() : null;
@@ -1336,6 +1446,7 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
           shelfTitle: _shelfTitle,
           albums: _library.albums,
           isScanning: _isScanning,
+          artisanalSkinsEnabled: _settings.artisanalSkinsEnabled,
           tokens: tokens,
           strings: strings,
           activeAlbumId: activeAlbum?.id,
@@ -1353,6 +1464,7 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
             shelfTitle: _shelfTitle,
             albums: _library.albums,
             isScanning: _isScanning,
+            artisanalSkinsEnabled: _settings.artisanalSkinsEnabled,
             tokens: tokens,
             strings: strings,
             activeAlbumId: activeAlbum?.id,
@@ -1368,6 +1480,7 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
           activeTrackId: activeTrack?.id,
           isPlaying: _coordState.playback.isPlaying,
           isDesktopPlatform: widget.isDesktopPlatform,
+          artisanalSkinsEnabled: _settings.artisanalSkinsEnabled,
           tokens: tokens,
           strings: strings,
           onBack: _handleBackNavigation,
@@ -1442,6 +1555,7 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
           selectedTab: _nowPlayingTab,
           isSidePanelOpen: _isNowPlayingSidePanelOpen,
           isDesktopPlatform: widget.isDesktopPlatform,
+          artisanalSkinsEnabled: _settings.artisanalSkinsEnabled,
           tokens: tokens,
           strings: strings,
           onSelectTab: (NowPlayingTab tab) =>
@@ -1480,6 +1594,7 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
         return SkinsGalleryView(
           albums: _library.albums,
           coreMode: _settings.themeMode,
+          artisanalSkinsEnabled: _settings.artisanalSkinsEnabled,
           tokens: tokens,
           strings: strings,
           onOpenAlbum: _openAlbumDetail,
@@ -1516,6 +1631,7 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
           isDesktopPlatform: widget.isDesktopPlatform,
           discordSnapshot: _discordState,
           playbackSnapshot: _coordState.playback,
+          discordCoverService: widget.discordCoverService,
           tokens: tokens,
           strings: strings,
           onChangeShelfPreset: (ShelfTitlePreset preset) => unawaited(
@@ -1532,6 +1648,10 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
           ),
           onChangeLocale: (AppLocale loc) =>
               unawaited(_handleChangeLocale(loc)),
+          onToggleArtisanalSkins: (bool enabled) => unawaited(
+            _updateSettings(_settings.copyWith(artisanalSkinsEnabled: enabled)),
+          ),
+          onSetAlbumSkinOverride: _handleSetAlbumSkinOverride,
           onOpenSkinsCatalog: () => _navigateTo(DeadwaxDestination.skins),
           onOpenAlbum: _openAlbumDetail,
           onChangeCloseToTray: (bool enabled) => unawaited(
@@ -1553,6 +1673,13 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
                 clearDiscordAppId: trimmed.isEmpty,
               ),
             );
+          },
+          onSaveDiscordCover: (String albumId, String? rawValue) async {
+            final DiscordCoverService? service = widget.discordCoverService;
+            if (service == null) {
+              return false;
+            }
+            return service.setManualCover(albumId, rawValue);
           },
           onDiscordManualSync: () => unawaited(
             widget.discordController.sendManualHeartbeat(_coordState.playback),
@@ -1585,6 +1712,7 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
     final DeadwaxTokens tokens = ThemeEngine.resolveTokensForAlbum(
       album,
       coreMode: _settings.themeMode,
+      artisanalSkinsEnabled: _settings.artisanalSkinsEnabled,
     ).tokens;
     final AppStrings strings = _strings;
     showModalBottomSheet<void>(
