@@ -12,7 +12,7 @@
 | **S-02** | Motor de Biblioteca, Parsers y *SkinResolver* (TDD) | `Completado` | Escáner local, `TPOS` inconsistente, portadas HD vs `APIC`, `.lrc`, `.rtf` y *matching* de skins |
 | **S-03** | Cola Editable, *Gapless*, Persistencia y *Deadwax Core* UI | `Completado` | Colección personalizable, reproductor *gapless*, *Up Next*, `.lrc`, *Liner Notes* y *System Tray* Win32 |
 | **S-04** | *Theme Engine* + Skins `nostalgia, ULTRA` y `Unreleased, MISC.` | `Completado` | Los 2 primeros skins artesanales probados con biblioteca local real en Windows y Android |
-| **S-05** | Skin `Endless`, Overrides Manuales y Discord RPC Completo | `Pendiente` | Tercer skin (`Endless`), selector manual de skin y portadas Discord (local map + Cover Art Archive) |
+| **S-05** | Skin `Endless`, Capítulos `.cue`, Overrides y Discord RPC | `Pendiente` | Tercer skin (`Endless`), pistas virtuales `.cue`/timestamps, overrides manuales y portadas Discord (local map + Cover Art Archive) |
 | **S-06** | Pulido Dual (Windows + Android), Branding y Packaging | `Pendiente` | Logo propio (Win/Android), barra de título integrada en Windows, pruebas Android real (lockscreen/BT), RAM/CPU y `README.md` |
 
 ---
@@ -77,13 +77,14 @@ flowchart LR
   - Refinamiento UX dual: estética base consolidada en modo oscuro único (**Obsidiana**), vista protagonista limpia por defecto en **`SONANDO`** (con panel lateral plegable desde iconos de la barra inferior), botones compactos en ficha de álbum, portadas decodificadas a alta nitidez (`FilterQuality.high`), *Now Playing* móvil sin artefactos intrusivos, y corrección TDD del bug de *skip* rápido y sincronización ligera de `MediaSession` en Android.
 - **Gate:** Revisión visual en Windows y Android comprobando legibilidad, contraste, transiciones sin tirones y cero desbordes con títulos largos (`Hero (feat. Mick Jones, Paul Simonon & Diplo)`).
 
-### S-05 — Skin `Endless`, Overrides Manuales y Discord RPC Completo
-- **Valor entregable:** Tercer skin artesanal listo (probado con álbum de prueba / override manual), selector de skin por álbum y Discord RPC completo con portadas.
+### S-05 — Skin `Endless`, Capítulos `.cue`, Overrides Manuales y Discord RPC Completo
+- **Valor entregable:** Tercer skin artesanal listo, soporte genérico de álbumes en archivo único con `.cue`/timestamps, selector manual de skin por álbum y Discord RPC completo con portadas.
 - **Alcance:**
-  - Implementación del skin **`Endless`** conforme a `DESIGN.md` (consensuando previamente su tipografía fiel al disco).
-  - UI para asignar manualmente un skin a cualquier álbum (permite previsualizar y usar `Endless` incluso antes de conseguir el álbum).
+  - **Parser puro `.cue` / capítulos (TDD en `lib/core/`):** descomposición de archivos de audio continuos en pistas virtuales `(startMs, endMs)` con transición *gapless* real al cruzar timestamps, *seek* directo por capítulo y sincronización con cola, barra de capítulos y Discord RPC.
+  - Implementación del skin **`Endless`** conforme a `DESIGN.md` (consensuando previamente su tipografía fiel al disco, con barra continua `● GAPLESS STREAM` y segmentos `CH XX / YY`).
+  - UI para activar/desactivar skins y asignar manualmente cualquier skin a cualquier álbum (en *Ajustes* en móvil y en `Skins` / *Ajustes* en PC).
   - Integración completa de Discord RPC: mapa local de portadas (`discord_covers.json` / UI) + lookup opt-in en MusicBrainz/Cover Art Archive con caché local + fallback a `deadwax_vinyl` + toggle en ajustes.
-- **Gate:** Tests TDD del constructor de payloads y resolución de portadas Discord; verificación real en cliente Discord de Windows con portada visible y cierre/reapertura de Discord sin fallos.
+- **Gate:** Tests TDD del parser `.cue`/capítulos, constructor de payloads y resolución de portadas Discord; verificación real en Windows (incluyendo cliente Discord con portada visible y cierre/reapertura sin fallos) y Android.
 
 ### S-06 — Pulido Dual, Branding, Rendimiento y Packaging de Caso de Estudio
 - **Valor entregable:** App estable para uso diario en escritorio y móvil con identidad de marca propia (logo + ventana integrada en Windows) y documentación técnica lista como caso de estudio.

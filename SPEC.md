@@ -22,7 +22,7 @@ Su diferencial es un **Theme Engine artesanal por álbum**: cada disco compatibl
 ### Dentro de V1
 - **Multiplataforma real:** compilación nativa **Windows Desktop** (bajo consumo de RAM/CPU) y **Android** (reproducción en segundo plano, controles en notificación/pantalla bloqueada y auriculares Bluetooth vía `audio_service`).
 - **Motor de audio de alta fidelidad (`media_kit` / `libmpv`):** soporte nativo para `FLAC`, `ALAC`, `WAV`, `MP3`, `M4A/AAC`, `OGG`, `OPUS`, con **reproducción *gapless*** (sin cortes silenciosos entre pistas continuas).
-- **Escáner local robusto:** importación de una o varias carpetas raíz, indexación incremental en caché local (JSON estructurado atómico), tolerante a carpetas anidadas, tags sucios, discos múltiples y archivos auxiliares. En Android 11+ emplea `MANAGE_EXTERNAL_STORAGE` (con fallback a `READ_MEDIA_AUDIO` + `READ_MEDIA_IMAGES`) para leer audios, portadas HD, `.lrc` y `.rtf` con *gapless* nativo sobre rutas reales.
+- **Escáner local robusto:** importación de una o varias carpetas raíz, indexación incremental en caché local (JSON estructurado atómico), tolerante a carpetas anidadas, tags sucios, discos múltiples, archivos únicos divididos por **hojas `.cue` / capítulos con timestamps** y archivos auxiliares. En Android 11+ emplea `MANAGE_EXTERNAL_STORAGE` (con fallback a `READ_MEDIA_AUDIO` + `READ_MEDIA_IMAGES`) para leer audios, portadas HD, `.lrc`, `.cue` y `.rtf` con *gapless* nativo sobre rutas reales.
 - **Controles de reproducción y cola:**
   - Play/Pause, barra de progreso con *seek* preciso, volumen (Windows), *shuffle*, *repeat* (`off` / `all` / `one`), persistencia de última pista y posición.
   - **Cola editable (*Up Next*, modelo Spotify):** *"Añadir a la cola"* en bloque *Siguiente en la cola* por delante de las pistas restantes del disco (*Siguiente desde*), botón *Vaciar* independiente, reordenar y quitar pistas.
@@ -109,6 +109,8 @@ Todas estas reglas nacen de casos reales de bibliotecas locales y requieren cobe
    - `WHEN` el usuario pulsa *Anterior* con `position >= 3000 ms` `THEN` reinicia la pista actual a `00:00`; `WHEN` `position < 3000 ms` `THEN` salta a la pista anterior de la cola.
 10. **Archivo movido o borrado:**
     - `WHEN` una pista indexada deja de existir en disco al intentar reproducirla `THEN` el reproductor la marca como no disponible con aviso inline discreto (sin crash ni bloqueo) y permite re-escanear la biblioteca o avanzar a la siguiente pista válida.
+11. **Archivo de audio único con hoja `.cue` / capítulos por timestamp:**
+    - `WHEN` una carpeta de álbum contiene un archivo de audio continuo junto a una hoja `.cue` estándar (o archivo de capítulos `.chapters.json` / `.txt` con marcas `mm:ss` / `hh:mm:ss`) `THEN` el parser puro en `lib/core/` descompone el audio en pistas virtuales ordenadas con `(startMs, endMs)`, sin duplicar el archivo fuente en disco ni crear un álbum duplicado, y la reproducción continua actualiza pista activa, barra de capítulos, cola y Discord RPC en *gapless* real al cruzar cada marca de tiempo (permitiendo *seek* directo a cualquier capítulo).
 
 ---
 

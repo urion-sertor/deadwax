@@ -71,6 +71,7 @@ void main() {
         '*.ogg',
         '*.opus',
         '*.lrc',
+        '*.cue',
         '*.rtf',
         '*.zip',
         '.env',

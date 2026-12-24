@@ -27,8 +27,9 @@ music-example/
 *.ape
 *.wv
 
-# Local lyrics, liner notes & archives from user libraries
+# Local lyrics, liner notes, cue sheets & archives from user libraries
 *.lrc
+*.cue
 *.rtf
 *.zip
 *.rar
