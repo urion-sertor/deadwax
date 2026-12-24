@@ -1,6 +1,6 @@
 # DESIGN.md — Sistema Visual de Deadwax (V1)
 
-> **Dirección base elegida:** **C · *Archival Museum* (Minimalismo de Galería / Objeto de Colección)** — con modo **Obsidiana Oscura** por defecto y variante **Papel Algodón Claro (*Cotton Paper*)** seleccionable en ajustes.
+> **Dirección base elegida:** **C · *Archival Museum* (Minimalismo de Galería / Objeto de Colección)** — íntegramente en modo **Obsidiana Oscura** para mantener unidad visual con todos los *skins* artesanales nocturnos.
 > **Principio rector:** La interfaz base (*Deadwax Core*) desaparece con espacio negativo extremo, bordes limpios (`0px`–`2px`) y contraste quirúrgico para que las carátulas respiren como obras expuestas. Al abrir un disco con *skin* artesanal, el **Theme Engine** toma el control visual manteniendo intacta la ergonomía de reproducción.
 
 ---
@@ -20,19 +20,19 @@
 
 ### 2.1 Tokens de Color
 
-| Token | Obsidiana (Dark · Default) | Papel Algodón (Light) | Uso previsto |
-| :--- | :--- | :--- | :--- |
-| `bgCanvas` | `#080808` | `#F6F4EF` | Lienzo principal de estantería y vistas base |
-| `bgSurface` | `#0E0E0E` | `#EFEDE7` | Sidebar desktop, barra inferior de reproducción, hojas modales |
-| `bgElevated` | `#171717` | `#E5E2DA` | Estado activo/hover de filas, pestañas activas |
-| `borderHairline` | `#202020` | `#DCD8CE` | Líneas divisorias estructurales `1px` |
-| `inkPrimary` | `#F8F8F8` | `#121211` | Títulos, pista activa, iconos primarios |
-| `inkSecondary` | `#8A8A8A` | `#6D6A64` | Artistas, metadatos secundarios, botones inactivos |
-| `inkMuted` | `#525252` | `#9A968E` | Números de catálogo, placeholders, ticks |
-| `accentPrimary` | `#F8F8F8` *(inverso `#080808`)* | `#121211` *(inverso `#F6F4EF`)* | Botón Play, barra de progreso activa, indicador de selección |
-| `stateLive` | `#33C26A` | `#1F9D55` | LED discreto de estado (Discord RPC conectado / Gapless activo) |
-| `stateWarn` | `#D49449` | `#B77729` | Archivo no disponible o tag incompleto |
-| `stateError` | `#D64531` | `#BE3422` | Errores de escaneo o lectura de audio |
+| Token | Obsidiana (Dark) | Uso previsto |
+| :--- | :--- | :--- |
+| `bgCanvas` | `#080808` | Lienzo principal de estantería y vistas base |
+| `bgSurface` | `#0E0E0E` | Sidebar desktop, barra inferior de reproducción, hojas modales |
+| `bgElevated` | `#171717` | Estado activo/hover de filas, pestañas activas |
+| `borderHairline` | `#202020` | Líneas divisorias estructurales `1px` |
+| `inkPrimary` | `#F8F8F8` | Títulos, pista activa, iconos primarios |
+| `inkSecondary` | `#8A8A8A` | Artistas, metadatos secundarios, botones inactivos |
+| `inkMuted` | `#525252` | Números de catálogo, placeholders, ticks |
+| `accentPrimary` | `#F8F8F8` *(inverso `#080808`)* | Botón Play, barra de progreso activa, indicador de selección |
+| `stateLive` | `#33C26A` | LED discreto de estado (Discord RPC conectado / Gapless activo) |
+| `stateWarn` | `#D49449` | Archivo no disponible o tag incompleto |
+| `stateError` | `#D64531` | Errores de escaneo o lectura de audio |
 
 ### 2.2 Sistema Tipográfico Base (*Deadwax Core*)
 - **Display / Titulares de sección y álbum (`fontDisplay`):** `Syne` (`600`–`700`, tracking ligeramente ajustado `-0.02em`). Alternativa directa si falta un glifo: `Space Grotesk`.
@@ -78,15 +78,15 @@ Para evitar duplicar lógica de reproducción entre discos, todo skin en `lib/ui
 - **Artefacto protagonista:** Ventana mecánica de cassette (*Chrome Type II*) con dos carretes de rotación lenta al reproducir (respetando reducción de movimiento y pausa), contador analógico (`COUNTER: A-03`) y acceso directo destacado al libreto real (`the thank yous` extraído del `.rtf`).
 
 ### 4.2 Skin `Unreleased, MISC.` (2013 · Archivo Bootleg · Doble Disco)
-- **Atmósfera:** Caja de cinta *master* de estudio (Ampex) y archivo no oficial catalogado a máquina.
+- **Atmósfera:** Estructura atmosférica gemela a `nostalgia, ULTRA` (veladuras radiales cálidas + grano analógico sutil, sin líneas de libreta) usando la paleta de la portada de la moto: grafito carbón, naranja bermellón y tonos arena manila.
 - **Paleta:**
-  - Lienzo base: carbón de archivo `#151411` con líneas horizontales ultra-tenues de papel rayado.
-  - Superficie: `#1D1B17` · Borde: `#2E2A23`.
+  - Lienzo base: carbón de archivo `#141413` con veladura radial sutil naranja bermellón `#D64531` (18 %) y neblina arena/grafito `#8E8A7E` (22 %).
+  - Superficie: `#1C1A17` · Borde: `#2E2A24`.
   - Tintas: papel manila cálido `#EDE4D1` (primaria) y `#9C927F` (secundaria).
-  - Acento: rojo sello de goma `#D64531`.
+  - Acento: naranja/rojo bermellón `#D64531`.
   - Selector activo de disco: etiqueta invertida manila `#E3D6B9` con tinta `#161411`.
-- **Tipografía:** Monoespaciada integral `IBM Plex Mono` (`400`–`600`) en títulos, pistas y etiquetas para reforzar la identidad de archivo de estudio.
-- **Artefacto protagonista:** Tarjeta de cinta *master* con sello inclinado `UNOFFICIAL ARCHIVE`, indicador de bobina (`REEL 1/2` / `REEL 2/2`), metadato de fuente de portada (`EMBEDDED APIC`) y conmutador prominente **`DISC 1 (15)` / `DISC 2 (18)`**.
+- **Tipografía:** `Caprasimo` (`unreleased,`) + `DM Sans` Light (`MISC.`) fiel a la carátula, `DM Sans` en pistas/UI y `JetBrains Mono` / `IBM Plex Mono` en instrumentación y sellos.
+- **Artefacto protagonista (Escritorio):** Tarjeta de cinta *master* con sello inclinado `UNOFFICIAL ARCHIVE`, indicador de bobina (`REEL 1/2` / `REEL 2/2`), metadato de fuente de portada (`EMBEDDED APIC`) y conmutador prominente **`DISC 1 (15)` / `DISC 2 (18)`**.
 
 ### 4.3 Skin `Endless` (2016 · Álbum Visual · Monocromo Brutalista)
 - **Atmósfera:** Escultórico, frío, arquitectónico y continuo; evocación sobria de transmisión VHS en blanco y negro.
@@ -99,7 +99,7 @@ Para evitar duplicar lógica de reproducción entre discos, todo skin en `lib/ui
 - **Artefacto protagonista:** Indicador continuo **`● GAPLESS STREAM`** con segmentos discretos de capítulo (`CH 01 / 18`) reflejando el avance global del álbum sin rupturas, y botón de asignación manual disponible desde V1 para previsualizar el skin antes de incorporar el archivo local.
 
 ### 4.4 Skin `Deadwax Core` (Fallback para cualquier otro álbum)
-- Hereda íntegramente los tokens del modo activo de **Archival Museum** (*Obsidiana* o *Papel Algodón*).
+- Hereda íntegramente los tokens de **Archival Museum** (*Obsidiana*).
 - Aplica únicamente un velo ambiental extremadamente sutil (`<= 12 %` de opacidad en esquina superior) con el color dominante desaturado extraído de la carátula del álbum, garantizando contraste WCAG AA en todo momento.
 - Permite asignar manualmente cualquiera de los skins artesanales desde los ajustes del álbum.
 

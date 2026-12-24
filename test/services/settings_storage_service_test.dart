@@ -26,7 +26,6 @@ void main() {
       expect(initial, equals(AppSettings.defaults()));
 
       final AppSettings updated = AppSettings(
-        themeMode: DeadwaxThemeMode.cottonPaper,
         localeOverride: AppLocale.es,
         rootFolders: const <String>[r'F:\Music'],
         closeToTray: false,

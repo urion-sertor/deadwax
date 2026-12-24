@@ -1,15 +1,16 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/core.dart';
-import '../theme/cover_palette_extractor.dart' show AmbientArtworkVeil;
 import '../theme/deadwax_tokens.dart';
+import '../themes/theme_engine.dart';
 import '../widgets/album_artwork_view.dart';
 import '../widgets/smooth_scroll_area.dart';
 import '../widgets/track_row_tile.dart';
 
-/// Archival Album Detail view supporting multi-disc separation (`DISC 1 / DISC 2`),
-/// subtle ambient cover veil (`<= 12%`), Play/Shuffle/Queue controls,
-/// double-click + right-click on desktop tracks, and direct Liner Notes access.
+/// Album Detail view powered by the Deadwax Theme Engine (`DESIGN.md` §3–§5):
+/// transforms backdrop, typography, wordmark lockup, disc selector pills, and
+/// contextual skin accents for supported albums while falling back cleanly to
+/// *Archival Museum* (*Deadwax Core*).
 class AlbumDetailView extends StatefulWidget {
   const AlbumDetailView({
     required this.album,
@@ -72,7 +73,11 @@ class _AlbumDetailViewState extends State<AlbumDetailView> {
   @override
   Widget build(BuildContext context) {
     final Album album = widget.album;
-    final DeadwaxTokens tokens = widget.tokens;
+    final AlbumSkinSpec skin = ThemeEngine.activeSpecForAlbum(album);
+    final AlbumThemeTokens themeTokens = skin.resolveTokens(
+      coreMode: widget.tokens.mode,
+    );
+    final DeadwaxTokens tokens = themeTokens.tokens;
     final AppStrings strings = widget.strings;
     final List<AudioTrack> flatTracks = album.tracks;
     final Map<String, int> flatIndexById = <String, int>{
@@ -85,9 +90,22 @@ class _AlbumDetailViewState extends State<AlbumDetailView> {
               .where((DiscGroup d) => d.discNumber == _selectedDiscNumber)
               .toList();
 
-    return AmbientArtworkVeil(
+    final AlbumSkinContext skinContext = AlbumSkinContext(
+      album: album,
+      activeTrack: null,
+      playback: const PlaybackSnapshot.idle(),
+      queue: PlaybackQueueState.empty(),
+      themeTokens: themeTokens,
+      strings: strings,
+      selectedDiscNumber: _selectedDiscNumber,
+      onSelectDiscNumber: (int? disc) =>
+          setState(() => _selectedDiscNumber = disc),
+      onOpenLinerNotes: album.hasLinerNotes ? widget.onOpenLinerNotes : null,
+    );
+
+    return skin.buildBackdrop(
       artworkPath: album.artwork?.filePath,
-      tokens: tokens,
+      themeTokens: themeTokens,
       child: LayoutBuilder(
         builder: (BuildContext context, BoxConstraints constraints) {
           final bool isWide = constraints.maxWidth >= 760;
@@ -142,7 +160,15 @@ class _AlbumDetailViewState extends State<AlbumDetailView> {
                               size: 220,
                             ),
                             const SizedBox(width: 28),
-                            Expanded(child: _buildHeaderMeta()),
+                            Expanded(
+                              child: _buildHeaderMeta(
+                                context,
+                                skin: skin,
+                                themeTokens: themeTokens,
+                                skinContext: skinContext,
+                                isWide: true,
+                              ),
+                            ),
                           ],
                         )
                       : Column(
@@ -162,7 +188,13 @@ class _AlbumDetailViewState extends State<AlbumDetailView> {
                               ),
                             ),
                             const SizedBox(height: 20),
-                            _buildHeaderMeta(),
+                            _buildHeaderMeta(
+                              context,
+                              skin: skin,
+                              themeTokens: themeTokens,
+                              skinContext: skinContext,
+                              isWide: false,
+                            ),
                           ],
                         ),
                 ),
@@ -171,7 +203,7 @@ class _AlbumDetailViewState extends State<AlbumDetailView> {
                 SliverPadding(
                   padding: EdgeInsets.fromLTRB(hPad, 0, hPad, 14),
                   sliver: SliverToBoxAdapter(
-                    child: _buildDiscSelector(),
+                    child: _buildDiscSelector(tokens),
                   ),
                 ),
               SliverToBoxAdapter(
@@ -186,7 +218,7 @@ class _AlbumDetailViewState extends State<AlbumDetailView> {
                         vertical: 10,
                       ),
                       decoration: BoxDecoration(
-                        color: tokens.bgSurface.withValues(alpha: 0.72),
+                        color: tokens.bgSurface.withValues(alpha: 0.78),
                         border: Border(
                           bottom: BorderSide(color: tokens.borderHairline),
                         ),
@@ -258,10 +290,20 @@ class _AlbumDetailViewState extends State<AlbumDetailView> {
     );
   }
 
-  Widget _buildHeaderMeta() {
+  Widget _buildHeaderMeta(
+    BuildContext context, {
+    required AlbumSkinSpec skin,
+    required AlbumThemeTokens themeTokens,
+    required AlbumSkinContext skinContext,
+    required bool isWide,
+  }) {
     final Album album = widget.album;
-    final DeadwaxTokens tokens = widget.tokens;
+    final DeadwaxTokens tokens = themeTokens.tokens;
     final AppStrings strings = widget.strings;
+    final Widget? skinAccent = skin.buildAlbumDetailAccent(
+      context,
+      skinContext,
+    );
 
     final List<String> metaParts = <String>[
       album.catalogNumber ?? 'DW-000',
@@ -276,6 +318,10 @@ class _AlbumDetailViewState extends State<AlbumDetailView> {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
+        if (skinAccent != null) ...<Widget>[
+          skinAccent,
+          const SizedBox(height: 10),
+        ],
         Text(
           metaParts.join(' · '),
           style: tokens.mono(
@@ -285,14 +331,10 @@ class _AlbumDetailViewState extends State<AlbumDetailView> {
           ),
         ),
         const SizedBox(height: 10),
-        Text(
-          album.title,
-          maxLines: 3,
-          overflow: TextOverflow.ellipsis,
-          style: tokens.display(
-            size: 30,
-            height: 1.12,
-          ),
+        skin.buildAlbumTitleLockup(
+          title: album.title,
+          themeTokens: themeTokens,
+          fontSize: isWide ? 32 : 26,
         ),
         const SizedBox(height: 6),
         Text(
@@ -307,84 +349,83 @@ class _AlbumDetailViewState extends State<AlbumDetailView> {
             color: tokens.inkSecondary,
           ),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 18),
         Wrap(
           spacing: 10,
           runSpacing: 10,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: <Widget>[
             SizedBox(
-              height: 40,
-              child: FilledButton.icon(
+              width: 44,
+              height: 44,
+              child: FilledButton(
                 key: const Key('album-play-button'),
                 onPressed: widget.onPlayAlbum,
                 style: FilledButton.styleFrom(
                   enabledMouseCursor: SystemMouseCursors.click,
                   backgroundColor: tokens.accentPrimary,
                   foregroundColor: tokens.accentInverse,
-                  padding: const EdgeInsets.symmetric(horizontal: 18),
-                  shape: const RoundedRectangleBorder(
-                    borderRadius: BorderRadius.all(Radius.circular(2)),
-                  ),
+                  padding: EdgeInsets.zero,
+                  shape: const CircleBorder(),
                 ),
-                icon: const Icon(Icons.play_arrow, size: 18),
-                label: Text(
-                  strings.playAlbum,
-                  style: tokens.mono(
-                    size: 11,
-                    weight: FontWeight.w600,
-                    color: tokens.accentInverse,
-                    letterSpacing: 0.9,
-                  ),
-                ),
+                child: const Icon(Icons.play_arrow, size: 24),
               ),
             ),
             SizedBox(
-              height: 40,
-              child: OutlinedButton.icon(
+              width: 38,
+              height: 38,
+              child: OutlinedButton(
                 key: const Key('album-shuffle-button'),
                 onPressed: widget.onShuffleAlbum,
-                style: _secondaryButtonStyle(tokens),
-                icon: const Icon(Icons.shuffle, size: 16),
-                label: Text(
-                  strings.shuffleAlbum,
-                  style: tokens.mono(
-                    size: 11,
-                    color: tokens.inkPrimary,
-                    letterSpacing: 0.9,
-                  ),
-                ),
+                style: _iconActionStyle(tokens),
+                child: const Icon(Icons.shuffle, size: 17),
               ),
             ),
             SizedBox(
-              height: 40,
-              child: OutlinedButton.icon(
+              width: 38,
+              height: 38,
+              child: OutlinedButton(
+                key: const Key('album-add-queue-button'),
                 onPressed: widget.onAddAlbumToQueue,
-                style: _secondaryButtonStyle(tokens),
-                icon: const Icon(Icons.playlist_add, size: 18),
-                label: Text(
-                  strings.addToQueueAction.toUpperCase(),
-                  style: tokens.mono(
-                    size: 11,
-                    color: tokens.inkPrimary,
-                    letterSpacing: 0.8,
-                  ),
-                ),
+                style: _iconActionStyle(tokens),
+                child: const Icon(Icons.playlist_add, size: 19),
               ),
             ),
             if (album.hasLinerNotes)
               SizedBox(
-                height: 40,
+                height: 38,
                 child: OutlinedButton.icon(
                   key: const Key('album-liner-notes-button'),
                   onPressed: widget.onOpenLinerNotes,
-                  style: _secondaryButtonStyle(tokens),
-                  icon: const Icon(Icons.article_outlined, size: 16),
+                  style: OutlinedButton.styleFrom(
+                    enabledMouseCursor: SystemMouseCursors.click,
+                    foregroundColor: tokens.inkPrimary,
+                    backgroundColor: tokens.bgSurface.withValues(alpha: 0.72),
+                    side: BorderSide(
+                      color: skin.id.isArtisanal
+                          ? tokens.accentPrimary.withValues(alpha: 0.55)
+                          : tokens.borderHairline,
+                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    shape: const RoundedRectangleBorder(
+                      borderRadius: BorderRadius.all(Radius.circular(2)),
+                    ),
+                  ),
+                  icon: Icon(
+                    Icons.menu_book_outlined,
+                    size: 15,
+                    color: skin.id.isArtisanal
+                        ? tokens.accentPrimary
+                        : tokens.inkSecondary,
+                  ),
                   label: Text(
-                    '${strings.tabLinerNotes} (${album.linerNotes.length})',
+                    album.linerNotes.length == 1
+                        ? album.linerNotes.first.title
+                        : '${strings.tabLinerNotes} (${album.linerNotes.length})',
                     style: tokens.mono(
-                      size: 11,
+                      size: 10.5,
+                      weight: FontWeight.w600,
                       color: tokens.inkPrimary,
-                      letterSpacing: 0.8,
                     ),
                   ),
                 ),
@@ -395,8 +436,7 @@ class _AlbumDetailViewState extends State<AlbumDetailView> {
     );
   }
 
-  Widget _buildDiscSelector() {
-    final DeadwaxTokens tokens = widget.tokens;
+  Widget _buildDiscSelector(DeadwaxTokens tokens) {
     final AppStrings strings = widget.strings;
 
     return Wrap(
@@ -421,13 +461,13 @@ class _AlbumDetailViewState extends State<AlbumDetailView> {
     );
   }
 
-  ButtonStyle _secondaryButtonStyle(DeadwaxTokens tokens) {
+  ButtonStyle _iconActionStyle(DeadwaxTokens tokens) {
     return OutlinedButton.styleFrom(
       enabledMouseCursor: SystemMouseCursors.click,
       foregroundColor: tokens.inkPrimary,
-      backgroundColor: tokens.bgSurface.withValues(alpha: 0.65),
+      backgroundColor: tokens.bgSurface.withValues(alpha: 0.72),
       side: BorderSide(color: tokens.borderHairline),
-      padding: const EdgeInsets.symmetric(horizontal: 14),
+      padding: EdgeInsets.zero,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.all(Radius.circular(2)),
       ),
@@ -457,9 +497,11 @@ class _DiscFilterPill extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: BoxDecoration(
-          color: isSelected ? tokens.accentPrimary : tokens.bgSurface,
+          color: isSelected ? tokens.effectiveActivePillBg : tokens.bgSurface,
           border: Border.all(
-            color: isSelected ? tokens.accentPrimary : tokens.borderHairline,
+            color: isSelected
+                ? tokens.effectiveActivePillBg
+                : tokens.borderHairline,
           ),
           borderRadius: const BorderRadius.all(Radius.circular(2)),
         ),
@@ -468,7 +510,9 @@ class _DiscFilterPill extends StatelessWidget {
           style: tokens.mono(
             size: 11,
             weight: isSelected ? FontWeight.w600 : FontWeight.w500,
-            color: isSelected ? tokens.accentInverse : tokens.inkSecondary,
+            color: isSelected
+                ? tokens.effectiveActivePillFg
+                : tokens.inkSecondary,
             letterSpacing: 0.9,
           ),
         ),

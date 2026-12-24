@@ -120,10 +120,12 @@ final class MediaKitAudioEngineService implements AudioEngineController {
   final List<AudioTrack> _playlistTracks = <AudioTrack>[];
   int _activePlaylistIndex = -1;
   int _playlistMutationDepth = 0;
+  int _jumpGeneration = 0;
   Duration? _pendingInitialSeek;
   DateTime? _seekGuardUntil;
   int? _seekGuardTargetMs;
   DateTime? _lastPositionEmitAt;
+  double? _preDuckVolume;
 
   PlaybackSnapshot _snapshot = const PlaybackSnapshot.idle();
   bool _disposed = false;
@@ -147,10 +149,19 @@ final class MediaKitAudioEngineService implements AudioEngineController {
     _interruptionSub = session.interruptionEventStream.listen((
       AudioInterruptionEvent event,
     ) {
-      if (event.begin &&
-          (event.type == AudioInterruptionType.pause ||
-              event.type == AudioInterruptionType.unknown)) {
-        unawaited(_player.pause());
+      if (event.begin) {
+        if (event.type == AudioInterruptionType.duck) {
+          _preDuckVolume ??= _snapshot.volume;
+          unawaited(_player.setVolume((_snapshot.volume * 0.25).clamp(0.05, 1.0) * 100.0));
+        } else if (event.type == AudioInterruptionType.pause ||
+            event.type == AudioInterruptionType.unknown) {
+          unawaited(_player.pause());
+        }
+      } else if (event.type == AudioInterruptionType.duck &&
+          _preDuckVolume != null) {
+        final double restored = _preDuckVolume!;
+        _preDuckVolume = null;
+        unawaited(_player.setVolume(restored * 100.0));
       }
     });
   }
@@ -356,13 +367,16 @@ final class MediaKitAudioEngineService implements AudioEngineController {
     );
   }
 
-  void _emit(PlaybackSnapshot next) {
+  void _emit(PlaybackSnapshot next, {bool forceAndroidMediaSync = false}) {
     if (_disposed) {
       return;
     }
     _snapshot = next;
     _snapshotController.add(next);
-    _audioHandler?.syncFromSnapshot(next);
+    _audioHandler?.syncFromSnapshot(
+      next,
+      forceStateUpdate: forceAndroidMediaSync,
+    );
   }
 
   @override
@@ -375,10 +389,11 @@ final class MediaKitAudioEngineService implements AudioEngineController {
     _audioHandler?.updateTransportCallbacks(
       onSkipNext: onSkipNext,
       onSkipPrevious: onSkipPrevious,
+      onSeek: seek,
       hasNext: hasNext,
       hasPrevious: hasPrevious,
     );
-    _audioHandler?.syncFromSnapshot(_snapshot);
+    _audioHandler?.syncFromSnapshot(_snapshot, forceStateUpdate: true);
   }
 
   @override
@@ -440,6 +455,7 @@ final class MediaKitAudioEngineService implements AudioEngineController {
         ? Duration(milliseconds: initialPosMs)
         : null;
 
+    final int gen = ++_jumpGeneration;
     _playlistTracks
       ..clear()
       ..addAll(tracks);
@@ -447,12 +463,13 @@ final class MediaKitAudioEngineService implements AudioEngineController {
 
     _emit(
       _snapshot.copyWith(
-        status: autoPlay ? PlaybackStatus.loading : PlaybackStatus.paused,
+        status: autoPlay ? PlaybackStatus.playing : PlaybackStatus.paused,
         track: targetTrack,
         positionMs: initialPosMs,
         durationMs: targetTrack.durationMs ?? 0,
         clearError: true,
       ),
+      forceAndroidMediaSync: true,
     );
 
     _playlistMutationDepth++;
@@ -461,11 +478,31 @@ final class MediaKitAudioEngineService implements AudioEngineController {
         final AudioSession session = await AudioSession.instance;
         await session.setActive(true);
       }
+      if (gen != _jumpGeneration || _disposed) {
+        return;
+      }
       final mk.Playlist mkPlaylist = mk.Playlist(
         tracks.map((AudioTrack t) => mk.Media(t.filePath)).toList(),
         index: targetIndex,
       );
       await _player.open(mkPlaylist, play: autoPlay);
+      if (gen != _jumpGeneration || _disposed) {
+        return;
+      }
+      if (autoPlay && !_player.state.playing) {
+        await _player.play();
+      } else if (!autoPlay && _player.state.playing) {
+        await _player.pause();
+      }
+      final PlaybackStatus reconciled = _player.state.playing
+          ? PlaybackStatus.playing
+          : PlaybackStatus.paused;
+      if (_snapshot.status != reconciled) {
+        _emit(
+          _snapshot.copyWith(status: reconciled, clearError: true),
+          forceAndroidMediaSync: true,
+        );
+      }
       unawaited(_refreshNativeMetadata());
     } catch (error) {
       _pendingInitialSeek = null;
@@ -474,6 +511,7 @@ final class MediaKitAudioEngineService implements AudioEngineController {
           status: PlaybackStatus.error,
           errorMessage: error.toString(),
         ),
+        forceAndroidMediaSync: true,
       );
     } finally {
       _playlistMutationDepth--;
@@ -600,16 +638,21 @@ final class MediaKitAudioEngineService implements AudioEngineController {
       return;
     }
 
+    final int gen = ++_jumpGeneration;
     _pendingInitialSeek = null;
     _activePlaylistIndex = index;
+    // Never downgrade an actively playing playlist jump to `loading`: if
+    // libmpv is already playing, `stream.playing` will not re-emit `true`,
+    // which previously left status stuck in `loading` and broke Pause.
     _emit(
       _snapshot.copyWith(
-        status: autoPlay ? PlaybackStatus.loading : PlaybackStatus.paused,
+        status: autoPlay ? PlaybackStatus.playing : PlaybackStatus.paused,
         track: target,
         positionMs: 0,
         durationMs: target.durationMs ?? 0,
         clearError: true,
       ),
+      forceAndroidMediaSync: true,
     );
 
     _playlistMutationDepth++;
@@ -618,9 +661,29 @@ final class MediaKitAudioEngineService implements AudioEngineController {
         final AudioSession session = await AudioSession.instance;
         await session.setActive(true);
       }
+      if (gen != _jumpGeneration || _disposed) {
+        return;
+      }
       await _player.jump(index);
-      if (!autoPlay) {
+      if (gen != _jumpGeneration || _disposed) {
+        return;
+      }
+      if (autoPlay && !_player.state.playing) {
+        await _player.play();
+      } else if (!autoPlay && _player.state.playing) {
         await _player.pause();
+      }
+      if (gen != _jumpGeneration || _disposed) {
+        return;
+      }
+      final PlaybackStatus reconciled = _player.state.playing
+          ? PlaybackStatus.playing
+          : PlaybackStatus.paused;
+      if (_snapshot.status != reconciled) {
+        _emit(
+          _snapshot.copyWith(status: reconciled, clearError: true),
+          forceAndroidMediaSync: true,
+        );
       }
       unawaited(_refreshNativeMetadata());
     } finally {
@@ -654,6 +717,15 @@ final class MediaKitAudioEngineService implements AudioEngineController {
       await _player.seek(Duration.zero);
     }
     await _player.play();
+    if (!_disposed &&
+        _snapshot.track != null &&
+        _player.state.playing &&
+        _snapshot.status != PlaybackStatus.playing) {
+      _emit(
+        _snapshot.copyWith(status: PlaybackStatus.playing, clearError: true),
+        forceAndroidMediaSync: true,
+      );
+    }
   }
 
   @override
@@ -662,11 +734,24 @@ final class MediaKitAudioEngineService implements AudioEngineController {
       return;
     }
     await _player.pause();
+    if (!_disposed &&
+        _snapshot.track != null &&
+        !_player.state.playing &&
+        _snapshot.status != PlaybackStatus.paused) {
+      _emit(
+        _snapshot.copyWith(status: PlaybackStatus.paused, clearError: true),
+        forceAndroidMediaSync: true,
+      );
+    }
   }
 
   @override
   Future<void> togglePlayPause() async {
-    if (_snapshot.isPlaying) {
+    // Trust live libmpv playing state first so play/pause can never get stuck
+    // out of sync after rapid track skips.
+    if (_player.state.playing) {
+      await pause();
+    } else if (_snapshot.isPlaying) {
       await pause();
     } else {
       await play();
@@ -690,7 +775,7 @@ final class MediaKitAudioEngineService implements AudioEngineController {
     _seekGuardTargetMs = targetMs;
     _seekGuardUntil = DateTime.now().add(const Duration(milliseconds: 450));
     _lastPositionEmitAt = DateTime.now();
-    _emit(_snapshot.copyWith(positionMs: targetMs));
+    _emit(_snapshot.copyWith(positionMs: targetMs), forceAndroidMediaSync: true);
 
     final mk.PlatformPlayer? platform = _player.platform;
     if (platform is mk.NativePlayer) {
@@ -761,24 +846,34 @@ final class _DeadwaxAudioHandler extends BaseAudioHandler with SeekHandler {
 
   final mk.Player player;
   String? _lastMediaItemKey;
+  PlaybackStatus? _lastSyncedStatus;
+  String? _lastSyncedTrackId;
+  bool? _lastSyncedHasNext;
+  bool? _lastSyncedHasPrevious;
   Future<void> Function()? _onSkipNext;
   Future<void> Function()? _onSkipPrevious;
+  Future<void> Function(Duration position)? _onSeek;
   bool _hasNext = false;
   bool _hasPrevious = false;
 
   void updateTransportCallbacks({
     Future<void> Function()? onSkipNext,
     Future<void> Function()? onSkipPrevious,
+    Future<void> Function(Duration position)? onSeek,
     required bool hasNext,
     required bool hasPrevious,
   }) {
     _onSkipNext = onSkipNext;
     _onSkipPrevious = onSkipPrevious;
+    _onSeek = onSeek;
     _hasNext = hasNext;
     _hasPrevious = hasPrevious;
   }
 
-  void syncFromSnapshot(PlaybackSnapshot snapshot) {
+  void syncFromSnapshot(
+    PlaybackSnapshot snapshot, {
+    bool forceStateUpdate = false,
+  }) {
     final AudioTrack? track = snapshot.track;
     if (track != null) {
       final String artKey = track.artworkPath ?? '';
@@ -809,6 +904,24 @@ final class _DeadwaxAudioHandler extends BaseAudioHandler with SeekHandler {
         );
       }
     }
+
+    // Android's MediaSession extrapolates playback position automatically from
+    // `(updatePosition, speed)`; skip redundant 5 Hz position-tick broadcasts
+    // so the background media service stays lightweight and OEM-friendly.
+    final bool stateChanged =
+        forceStateUpdate ||
+        snapshot.status != _lastSyncedStatus ||
+        track?.id != _lastSyncedTrackId ||
+        _hasNext != _lastSyncedHasNext ||
+        _hasPrevious != _lastSyncedHasPrevious;
+    if (!stateChanged) {
+      return;
+    }
+
+    _lastSyncedStatus = snapshot.status;
+    _lastSyncedTrackId = track?.id;
+    _lastSyncedHasNext = _hasNext;
+    _lastSyncedHasPrevious = _hasPrevious;
 
     final AudioProcessingState processingState = switch (snapshot.status) {
       PlaybackStatus.idle => AudioProcessingState.idle,
@@ -843,6 +956,7 @@ final class _DeadwaxAudioHandler extends BaseAudioHandler with SeekHandler {
         androidCompactActionIndices: compactIndices,
         processingState: processingState,
         playing: snapshot.isPlaying,
+        speed: snapshot.isPlaying ? 1.0 : 0.0,
         updatePosition: Duration(milliseconds: snapshot.positionMs),
       ),
     );
@@ -855,7 +969,13 @@ final class _DeadwaxAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> pause() => player.pause();
 
   @override
-  Future<void> seek(Duration position) => player.seek(position);
+  Future<void> seek(Duration position) async {
+    if (_onSeek != null) {
+      await _onSeek!(position);
+    } else {
+      await player.seek(position);
+    }
+  }
 
   @override
   Future<void> skipToNext() async {

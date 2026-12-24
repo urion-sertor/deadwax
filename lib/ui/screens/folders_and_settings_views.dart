@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/core.dart';
 import '../../services/services.dart';
 import '../theme/deadwax_tokens.dart';
+import '../themes/theme_engine.dart';
 import '../widgets/smooth_scroll_area.dart';
 
 /// Root music folders management view (including Android 11+ storage access banner).
@@ -293,23 +294,24 @@ class _AndroidStorageBanner extends StatelessWidget {
   }
 }
 
-/// Settings view covering Theme Mode (*Obsidiana* / *Papel Algodón*),
-/// Customizable Album Section Name (`COLECCIÓN` / `ARCHIVO` / `BIBLIOTECA` / Custom),
+/// Settings view covering Customizable Album Section Name, Theme Engine Skins,
 /// Instant Bilingual Switch (`EN / ES`), Windows System Tray & Shortcuts,
 /// and Discord Rich Presence.
 class SettingsView extends StatefulWidget {
   const SettingsView({
     required this.settings,
+    required this.albums,
     required this.activeLocale,
     required this.isDesktopPlatform,
     required this.discordSnapshot,
     required this.playbackSnapshot,
     required this.tokens,
     required this.strings,
-    required this.onChangeThemeMode,
     required this.onChangeShelfPreset,
     required this.onApplyCustomShelfTitle,
     required this.onChangeLocale,
+    required this.onOpenSkinsCatalog,
+    required this.onOpenAlbum,
     required this.onChangeCloseToTray,
     required this.onHideToTrayNow,
     required this.onToggleDiscordEnabled,
@@ -320,16 +322,18 @@ class SettingsView extends StatefulWidget {
   });
 
   final AppSettings settings;
+  final List<Album> albums;
   final AppLocale activeLocale;
   final bool isDesktopPlatform;
   final DiscordRpcSnapshot discordSnapshot;
   final PlaybackSnapshot playbackSnapshot;
   final DeadwaxTokens tokens;
   final AppStrings strings;
-  final ValueChanged<DeadwaxThemeMode> onChangeThemeMode;
   final ValueChanged<ShelfTitlePreset> onChangeShelfPreset;
   final ValueChanged<String> onApplyCustomShelfTitle;
   final ValueChanged<AppLocale> onChangeLocale;
+  final VoidCallback onOpenSkinsCatalog;
+  final ValueChanged<Album> onOpenAlbum;
   final ValueChanged<bool> onChangeCloseToTray;
   final VoidCallback onHideToTrayNow;
   final ValueChanged<bool> onToggleDiscordEnabled;
@@ -401,40 +405,7 @@ class _SettingsViewState extends State<SettingsView> {
             ),
             const SizedBox(height: 24),
 
-            // 1. Appearance: Obsidiana vs Papel Algodón
-            _SectionHeader(
-              title: strings.settingsAppearanceTitle,
-              tokens: tokens,
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: <Widget>[
-                _ChoicePill(
-                  key: const Key('theme-obsidian-button'),
-                  label: strings.themeObsidianLabel,
-                  selected:
-                      widget.settings.themeMode == DeadwaxThemeMode.obsidian,
-                  tokens: tokens,
-                  onTap: () =>
-                      widget.onChangeThemeMode(DeadwaxThemeMode.obsidian),
-                ),
-                _ChoicePill(
-                  key: const Key('theme-cotton-paper-button'),
-                  label: strings.themeCottonPaperLabel,
-                  selected:
-                      widget.settings.themeMode == DeadwaxThemeMode.cottonPaper,
-                  tokens: tokens,
-                  onTap: () =>
-                      widget.onChangeThemeMode(DeadwaxThemeMode.cottonPaper),
-                ),
-              ],
-            ),
-
-            const SizedBox(height: 22),
-
-            // 1b. Customizable Album Section Name (`COLECCIÓN` / `ARCHIVO` / `BIBLIOTECA` / Custom)
+            // 1. Customizable Album Section Name (`COLECCIÓN` / `ARCHIVO` / `BIBLIOTECA` / Custom)
             _SectionHeader(
               title: strings.settingsShelfNameTitle,
               tokens: tokens,
@@ -560,6 +531,79 @@ class _SettingsViewState extends State<SettingsView> {
                 ),
               ),
             ],
+
+            const SizedBox(height: 28),
+            Container(height: 1, color: tokens.borderHairline),
+            const SizedBox(height: 24),
+
+            // 1c. Theme Engine & Artisanal Skins (entry point for mobile & S-05 overrides)
+            _SectionHeader(
+              title: strings.settingsSkinsTitle,
+              tokens: tokens,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              strings.settingsSkinsSubtitle,
+              style: tokens.ui(
+                size: 12.5,
+                color: tokens.inkSecondary,
+                height: 1.45,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: <Widget>[
+                for (final AlbumSkinSpec spec in ThemeEngine.catalog.where(
+                  (AlbumSkinSpec s) => s.id.isArtisanal,
+                ))
+                  _SettingsSkinChip(
+                    spec: spec,
+                    matchedAlbums: widget.albums
+                        .where((Album a) => a.resolvedSkinId == spec.id)
+                        .toList(),
+                    tokens: tokens,
+                    strings: strings,
+                    onTap: () {
+                      final List<Album> matches = widget.albums
+                          .where((Album a) => a.resolvedSkinId == spec.id)
+                          .toList();
+                      if (spec.isImplemented && matches.isNotEmpty) {
+                        widget.onOpenAlbum(matches.first);
+                      } else {
+                        widget.onOpenSkinsCatalog();
+                      }
+                    },
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 38,
+              child: OutlinedButton.icon(
+                key: const Key('settings-open-skins-catalog-button'),
+                onPressed: widget.onOpenSkinsCatalog,
+                style: OutlinedButton.styleFrom(
+                  enabledMouseCursor: SystemMouseCursors.click,
+                  foregroundColor: tokens.inkPrimary,
+                  side: BorderSide(color: tokens.borderHairline),
+                  shape: const RoundedRectangleBorder(
+                    borderRadius: BorderRadius.all(Radius.circular(2)),
+                  ),
+                ),
+                icon: const Icon(Icons.layers_outlined, size: 16),
+                label: Text(
+                  strings.openSkinsCatalogAction,
+                  style: tokens.mono(
+                    size: 11,
+                    weight: FontWeight.w600,
+                    color: tokens.inkPrimary,
+                    letterSpacing: 0.8,
+                  ),
+                ),
+              ),
+            ),
 
             const SizedBox(height: 28),
             Container(height: 1, color: tokens.borderHairline),
@@ -926,6 +970,88 @@ class _ChoicePill extends StatelessWidget {
             color: selected ? tokens.accentInverse : tokens.inkPrimary,
             letterSpacing: 0.9,
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingsSkinChip extends StatelessWidget {
+  const _SettingsSkinChip({
+    required this.spec,
+    required this.matchedAlbums,
+    required this.tokens,
+    required this.strings,
+    required this.onTap,
+  });
+
+  final AlbumSkinSpec spec;
+  final List<Album> matchedAlbums;
+  final DeadwaxTokens tokens;
+  final AppStrings strings;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final Color dotColor = spec.previewSwatches.length >= 3
+        ? spec.previewSwatches[2]
+        : tokens.inkSecondary;
+    final String status = !spec.isImplemented
+        ? 'S-05'
+        : (matchedAlbums.isNotEmpty
+              ? '${matchedAlbums.length}'
+              : strings.skinStatusAvailable);
+
+    return InkWell(
+      mouseCursor: SystemMouseCursors.click,
+      onTap: onTap,
+      borderRadius: const BorderRadius.all(Radius.circular(2)),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: tokens.bgSurface,
+          border: Border.all(color: tokens.borderHairline),
+          borderRadius: const BorderRadius.all(Radius.circular(2)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                color: dotColor,
+                border: Border.all(color: tokens.borderHairline),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                spec.displayName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: tokens.mono(
+                  size: 11,
+                  weight: FontWeight.w600,
+                  color: tokens.inkPrimary,
+                  letterSpacing: 0.4,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              status,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: tokens.mono(
+                size: 9.5,
+                color: spec.isImplemented && matchedAlbums.isNotEmpty
+                    ? tokens.stateLive
+                    : tokens.inkMuted,
+                letterSpacing: 0.7,
+              ),
+            ),
+          ],
         ),
       ),
     );

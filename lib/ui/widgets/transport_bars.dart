@@ -4,6 +4,7 @@ import '../../core/core.dart';
 import '../../services/services.dart';
 import '../screens/now_playing_view.dart';
 import '../theme/deadwax_tokens.dart';
+import '../themes/album_skin.dart';
 import 'album_artwork_view.dart';
 
 /// Discreet non-blocking top scan progress indicator (`DESIGN.md` section 6).
@@ -265,6 +266,7 @@ class DesktopTransportBar extends StatefulWidget {
     required this.isMuted,
     required this.effectiveVolume,
     required this.isNowPlayingOpen,
+    required this.isSidePanelOpen,
     required this.activeNowPlayingTab,
     required this.tokens,
     required this.strings,
@@ -286,6 +288,7 @@ class DesktopTransportBar extends StatefulWidget {
   final bool isMuted;
   final double effectiveVolume;
   final bool isNowPlayingOpen;
+  final bool isSidePanelOpen;
   final NowPlayingTab activeNowPlayingTab;
   final DeadwaxTokens tokens;
   final AppStrings strings;
@@ -322,7 +325,9 @@ class _DesktopTransportBarState extends State<DesktopTransportBar> {
     final double currentMs = (_draggingMs ?? playback.positionMs.toDouble())
         .clamp(0.0, maxMs);
 
-    return Container(
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOutCubic,
       height: 76,
       decoration: BoxDecoration(
         color: tokens.bgSurface,
@@ -350,11 +355,11 @@ class _DesktopTransportBarState extends State<DesktopTransportBar> {
                     vertical: 6,
                   ),
                   decoration: BoxDecoration(
-                    color: widget.isNowPlayingOpen || _trackZoneHovered
+                    color: _trackZoneHovered
                         ? tokens.bgElevated
                         : Colors.transparent,
                     border: Border.all(
-                      color: widget.isNowPlayingOpen || _trackZoneHovered
+                      color: _trackZoneHovered
                           ? tokens.borderHairline
                           : Colors.transparent,
                     ),
@@ -557,10 +562,19 @@ class _DesktopTransportBarState extends State<DesktopTransportBar> {
                               : SystemMouseCursors.basic,
                           child: SliderTheme(
                             data: SliderThemeData(
-                              trackHeight: 2,
-                              activeTrackColor: tokens.accentPrimary,
+                              trackHeight: 2.5,
+                              activeTrackColor: tokens.effectiveProgressStart,
                               inactiveTrackColor: tokens.borderHairline,
-                              thumbColor: tokens.accentPrimary,
+                              thumbColor: tokens.effectiveProgressEnd,
+                              trackShape: tokens.hasProgressGradient
+                                  ? DeadwaxGradientSliderTrackShape(
+                                      activeStartColor:
+                                          tokens.effectiveProgressStart,
+                                      activeEndColor:
+                                          tokens.effectiveProgressEnd,
+                                      inactiveColor: tokens.borderHairline,
+                                    )
+                                  : null,
                               thumbShape: const RoundSliderThumbShape(
                                 enabledThumbRadius: 4.5,
                               ),
@@ -604,39 +618,46 @@ class _DesktopTransportBarState extends State<DesktopTransportBar> {
           ),
           const SizedBox(width: 16),
 
-          // Right: Quick LRC / NOTES / QUEUE pills + Volume (no tooltips)
+          // Right: Accessible Lyrics / Liner Notes / Queue icons + Volume
           Expanded(
             flex: 3,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: <Widget>[
-                _QuickBarPill(
-                  label: strings.tabLyricsShort,
+                _TransportPanelIconButton(
+                  key: const Key('bar-toggle-lyrics'),
+                  icon: Icons.lyrics_outlined,
                   isActive:
                       widget.isNowPlayingOpen &&
+                      widget.isSidePanelOpen &&
                       widget.activeNowPlayingTab == NowPlayingTab.lyrics,
                   tokens: tokens,
                   onTap: () => widget.onOpenTab(NowPlayingTab.lyrics),
                 ),
-                const SizedBox(width: 6),
-                _QuickBarPill(
-                  label: strings.tabLinerNotesShort,
+                const SizedBox(width: 4),
+                _TransportPanelIconButton(
+                  key: const Key('bar-toggle-liner-notes'),
+                  icon: Icons.menu_book_outlined,
                   isActive:
                       widget.isNowPlayingOpen &&
+                      widget.isSidePanelOpen &&
                       widget.activeNowPlayingTab == NowPlayingTab.linerNotes,
                   tokens: tokens,
                   onTap: () => widget.onOpenTab(NowPlayingTab.linerNotes),
                 ),
-                const SizedBox(width: 6),
-                _QuickBarPill(
-                  label: strings.tabUpNextShort,
+                const SizedBox(width: 4),
+                _TransportPanelIconButton(
+                  key: const Key('bar-toggle-up-next'),
+                  icon: Icons.queue_music,
                   isActive:
                       widget.isNowPlayingOpen &&
+                      widget.isSidePanelOpen &&
                       widget.activeNowPlayingTab == NowPlayingTab.upNext,
+                  showBadgeDot: widget.queue.userQueueEntries.isNotEmpty,
                   tokens: tokens,
                   onTap: () => widget.onOpenTab(NowPlayingTab.upNext),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 IconButton(
                   mouseCursor: SystemMouseCursors.click,
                   visualDensity: VisualDensity.compact,
@@ -684,18 +705,21 @@ class _DesktopTransportBarState extends State<DesktopTransportBar> {
   }
 }
 
-class _QuickBarPill extends StatelessWidget {
-  const _QuickBarPill({
-    required this.label,
+class _TransportPanelIconButton extends StatelessWidget {
+  const _TransportPanelIconButton({
+    required this.icon,
     required this.isActive,
     required this.tokens,
     required this.onTap,
+    this.showBadgeDot = false,
+    super.key,
   });
 
-  final String label;
+  final IconData icon;
   final bool isActive;
   final DeadwaxTokens tokens;
   final VoidCallback onTap;
+  final bool showBadgeDot;
 
   @override
   Widget build(BuildContext context) {
@@ -704,22 +728,37 @@ class _QuickBarPill extends StatelessWidget {
       onTap: onTap,
       borderRadius: const BorderRadius.all(Radius.circular(2)),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+        width: 34,
+        height: 34,
         decoration: BoxDecoration(
-          color: isActive ? tokens.accentPrimary : Colors.transparent,
+          color: isActive ? tokens.bgElevated : Colors.transparent,
           border: Border.all(
-            color: isActive ? tokens.accentPrimary : tokens.borderHairline,
+            color: isActive ? tokens.accentPrimary : Colors.transparent,
           ),
           borderRadius: const BorderRadius.all(Radius.circular(2)),
         ),
-        child: Text(
-          label,
-          style: tokens.mono(
-            size: 9.5,
-            weight: FontWeight.w600,
-            color: isActive ? tokens.accentInverse : tokens.inkSecondary,
-            letterSpacing: 0.7,
-          ),
+        child: Stack(
+          alignment: Alignment.center,
+          children: <Widget>[
+            Icon(
+              icon,
+              size: 19,
+              color: isActive ? tokens.accentPrimary : tokens.inkSecondary,
+            ),
+            if (showBadgeDot && !isActive)
+              Positioned(
+                top: 6,
+                right: 6,
+                child: Container(
+                  width: 5,
+                  height: 5,
+                  decoration: BoxDecoration(
+                    color: tokens.accentPrimary,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );

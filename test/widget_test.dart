@@ -279,7 +279,7 @@ void main() {
   });
 
   testWidgets(
-    'Desktop 1280x720 Archival Museum renders shelf, multi-disc album detail, liner notes, Cotton Paper toggle, and EN/ES switch',
+    'Desktop 1280x720 Archival Museum renders shelf, multi-disc album detail, liner notes, SONANDO poster focus toggle, Skins gallery, and EN/ES switch',
     (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1280, 720);
       tester.view.devicePixelRatio = 1.0;
@@ -345,7 +345,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(discord.syncCount, greaterThanOrEqualTo(1));
 
-      // Open Liner Notes tab in Now Playing.
+      // Open Liner Notes tab in Now Playing (opens split panel directly).
       await tester.tap(find.byKey(const Key('album-liner-notes-button')));
       await tester.pumpAndSettle();
       expect(
@@ -353,15 +353,23 @@ void main() {
         findsOneWidget,
       );
 
-      // Toggle Cotton Paper light theme and EN -> ES without interrupting playback.
-      await tester.tap(find.byKey(const Key('quick-theme-toggle-button')));
+      // Collapse side panel into Clean Poster Focus Mode and verify open button appears.
+      await tester.tap(find.byKey(const Key('np-close-side-panel-button')));
       await tester.pumpAndSettle();
+      expect(find.byKey(const Key('np-open-side-panel-button')), findsOneWidget);
 
+      // Toggle EN -> ES without interrupting playback and verify SONANDO label.
       await tester.tap(find.byKey(const Key('locale-toggle-button')));
       await tester.pumpAndSettle();
 
       expect(find.text('COLECCIÓN'), findsWidgets);
+      expect(find.text('SONANDO'), findsOneWidget);
       expect(find.text('ES'), findsOneWidget);
+
+      // Open Desktop Skins gallery and verify catalog renders cleanly.
+      await tester.tap(find.byKey(const Key('nav-skins')));
+      await tester.pumpAndSettle();
+      expect(find.text('THEME ENGINE · SKINS'), findsOneWidget);
 
       // Customize collection section title to ARCHIVO in Settings.
       await tester.tap(find.byKey(const Key('nav-settings')));
@@ -602,6 +610,23 @@ void main() {
       final bool handledAtRoot = await nav.maybePop();
       await tester.pumpAndSettle();
       expect(handledAtRoot, isFalse);
+
+      // Verify Android Settings -> Skins catalog renders cleanly at 360x780 (Regression #12).
+      await tester.tap(find.byKey(const Key('mobile-nav-settings')));
+      await tester.pumpAndSettle();
+      final Finder openSkinsButton = find.byKey(
+        const Key('settings-open-skins-catalog-button'),
+      );
+      await tester.scrollUntilVisible(
+        openSkinsButton,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(openSkinsButton);
+      await tester.pumpAndSettle();
+      expect(find.text('THEME ENGINE · SKINS'), findsOneWidget);
+      expect(find.text('nostalgia, ULTRA.'), findsWidgets);
       expect(tester.takeException(), isNull);
     },
   );

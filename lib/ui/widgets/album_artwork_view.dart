@@ -35,14 +35,22 @@ class AlbumArtworkView extends StatelessWidget {
     Widget content;
     if (hasFile) {
       final double dpr = MediaQuery.devicePixelRatioOf(context);
-      final double logicalEstimate = size ?? 360.0;
-      final int decodeWidth = (logicalEstimate * dpr).round().clamp(72, 960);
+      final bool isSmallThumb = size != null && size! <= 64;
+      final double logicalEstimate = size ?? 440.0;
+      // Oversample 2x with mipmap trilinear filtering (`FilterQuality.medium`)
+      // so crisp cover typography stays razor-sharp across Album Detail, Shelf,
+      // and large Now Playing views without aliasing.
+      final int decodeWidth = isSmallThumb
+          ? (logicalEstimate * dpr * 2.0).round().clamp(128, 320)
+          : (logicalEstimate * dpr * 2.0).round().clamp(512, 1280);
       content = Image.file(
         File(cleanPath),
         fit: BoxFit.cover,
         width: double.infinity,
         height: double.infinity,
         cacheWidth: decodeWidth,
+        filterQuality: FilterQuality.high,
+        isAntiAlias: true,
         gaplessPlayback: true,
         errorBuilder: (
           BuildContext context,

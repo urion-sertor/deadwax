@@ -11,7 +11,7 @@
 | **S-01** | *Walking Skeleton*, Audio Nativo y Prueba Discord IPC | `Completado` | `flutter doctor`, proyecto base, `media_kit` + `audio_service`, pipe Discord en Windows y CI base |
 | **S-02** | Motor de Biblioteca, Parsers y *SkinResolver* (TDD) | `Completado` | Escáner local, `TPOS` inconsistente, portadas HD vs `APIC`, `.lrc`, `.rtf` y *matching* de skins |
 | **S-03** | Cola Editable, *Gapless*, Persistencia y *Deadwax Core* UI | `Completado` | Colección personalizable, reproductor *gapless*, *Up Next*, `.lrc`, *Liner Notes* y *System Tray* Win32 |
-| **S-04** | *Theme Engine* + Skins `nostalgia, ULTRA` y `Unreleased, MISC.` | `Pendiente` | Los 2 primeros skins artesanales probados con biblioteca local real en Windows y Android |
+| **S-04** | *Theme Engine* + Skins `nostalgia, ULTRA` y `Unreleased, MISC.` | `Completado` | Los 2 primeros skins artesanales probados con biblioteca local real en Windows y Android |
 | **S-05** | Skin `Endless`, Overrides Manuales y Discord RPC Completo | `Pendiente` | Tercer skin (`Endless`), selector manual de skin y portadas Discord (local map + Cover Art Archive) |
 | **S-06** | Pulido Dual (Windows + Android), Branding y Packaging | `Pendiente` | Logo propio (Win/Android), barra de título integrada en Windows, pruebas Android real (lockscreen/BT), RAM/CPU y `README.md` |
 
@@ -71,10 +71,10 @@ flowchart LR
 ### S-04 — *Theme Engine* + Skins `nostalgia, ULTRA` y `Unreleased, MISC.`
 - **Valor entregable:** Motor de temas extensible en `lib/ui/themes/` y los 2 primeros skins artesanales completos en escritorio y móvil.
 - **Alcance:**
-  - Contrato `AlbumSkin` (tokens de color/tipografía/textura + widget protagonista de *Now Playing*) y entrada `Skins` en la navegación.
-  - **Refinación tipográfica consensuada:** antes de cerrar cada skin, validar con el usuario la tipografía real o fiel a la carátula/diseño físico de cada disco.
-  - Implementación fiel a `DESIGN.md` del skin **`nostalgia, ULTRA`** (incluyendo acceso integrado a *the thank yous*).
-  - Implementación fiel a `DESIGN.md` del skin **`Unreleased, MISC.`** (con navegación limpia de Doble Disco).
+  - Contrato `AlbumSkinSpec` (`AlbumThemeTokens`, backdrop atmosférico, *wordmark* de carátula y artefacto protagonista de *Sonando*) y catálogo `Skins` (en sidebar en PC y dentro de *Ajustes* en Android).
+  - **Refinación tipográfica consensuada:** fuentes SIL OFL locales `Caprasimo`, `IBM Plex Mono`, `DM Sans` y `JetBrains Mono` fieles a las portadas físicas (`nostalgia, ULTRA.` y `unreleased, MISC.`).
+  - Implementación de **`nostalgia, ULTRA.`** (atmósfera 35mm verde pino + naranja E30, cassette mecánico *Chrome Type II* en escritorio y acceso integrado a *the thank yous*) y **`unreleased, MISC.`** (atmósfera grafito + bermellón + manila, tarjeta *Ampex 456* con sello `UNOFFICIAL ARCHIVE`, `REEL`, `EMBEDDED APIC` y Doble Disco).
+  - Refinamiento UX dual: estética base consolidada en modo oscuro único (**Obsidiana**), vista protagonista limpia por defecto en **`SONANDO`** (con panel lateral plegable desde iconos de la barra inferior), botones compactos en ficha de álbum, portadas decodificadas a alta nitidez (`FilterQuality.high`), *Now Playing* móvil sin artefactos intrusivos, y corrección TDD del bug de *skip* rápido y sincronización ligera de `MediaSession` en Android.
 - **Gate:** Revisión visual en Windows y Android comprobando legibilidad, contraste, transiciones sin tirones y cero desbordes con títulos largos (`Hero (feat. Mick Jones, Paul Simonon & Diplo)`).
 
 ### S-05 — Skin `Endless`, Overrides Manuales y Discord RPC Completo

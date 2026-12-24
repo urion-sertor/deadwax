@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/core.dart';
 import '../theme/deadwax_tokens.dart';
+import '../themes/theme_engine.dart';
 import '../widgets/album_artwork_view.dart';
 import '../widgets/smooth_scroll_area.dart';
 import '../widgets/track_row_tile.dart';
@@ -183,7 +184,9 @@ class _ShelfAlbumPieceState extends State<_ShelfAlbumPiece> {
     final Album album = widget.album;
     final DeadwaxTokens tokens = widget.tokens;
     final AppStrings strings = widget.strings;
-    final bool hasArtisanalSkin = album.resolvedSkinId.isArtisanal;
+    final bool hasArtisanalSkin = ThemeEngine.activeSpecForAlbum(
+      album,
+    ).id.isArtisanal;
     final String artistLine = album.artist.trim().isNotEmpty
         ? album.artist.trim()
         : strings.unknownArtist;

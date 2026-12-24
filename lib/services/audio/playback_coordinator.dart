@@ -95,6 +95,7 @@ final class PlaybackCoordinator {
   String? _loadedLyricsForTrackId;
   String? _loadedLyricsPath;
   bool _nativePlaylistLoaded = false;
+  int _navigationEpoch = 0;
   bool _disposed = false;
 
   late PlaybackCoordinatorState _state;
@@ -284,6 +285,7 @@ final class PlaybackCoordinator {
     if (_disposed) {
       return;
     }
+    final int epoch = ++_navigationEpoch;
     final QueueNavigationResult result = _queue.setQueue(
       tracks,
       startIndex: startIndex,
@@ -301,12 +303,21 @@ final class PlaybackCoordinator {
     if (result.action == QueueAction.stop || result.track == null) {
       _nativePlaylistLoaded = false;
       await _audio.stop();
+      if (epoch != _navigationEpoch || _disposed) {
+        return;
+      }
       await persistSessionNow(positionOverrideMs: 0);
       return;
     }
 
     await _audio.setRepeatMode(result.state.repeatMode);
+    if (epoch != _navigationEpoch || _disposed) {
+      return;
+    }
     await _openFullQueueInEngine(autoPlay: true);
+    if (epoch != _navigationEpoch || _disposed) {
+      return;
+    }
     await persistSessionNow(positionOverrideMs: 0);
   }
 
@@ -456,6 +467,7 @@ final class PlaybackCoordinator {
     if (_disposed || index < 0 || index >= _queue.state.length) {
       return;
     }
+    final int epoch = ++_navigationEpoch;
     final QueueNavigationResult res = _queue.jumpTo(index);
     _syncAndroidTransportCallbacks();
     _emit(_state.copyWith(queue: res.state, clearUnavailableWarning: true));
@@ -465,15 +477,24 @@ final class PlaybackCoordinator {
     }
 
     if (!await _doesTrackExist(res.track!)) {
+      if (epoch != _navigationEpoch || _disposed) {
+        return;
+      }
       await _handleMissingTrackDuringPlayback(res.track!);
       return;
     }
+    if (epoch != _navigationEpoch || _disposed) {
+      return;
+    }
 
-    await _ensureLyricsLoaded(res.track!);
+    unawaited(_ensureLyricsLoaded(res.track!));
     if (_nativePlaylistLoaded) {
       await _audio.jumpToPlaylistIndex(index);
     } else {
       await _openFullQueueInEngine(autoPlay: true);
+    }
+    if (epoch != _navigationEpoch || _disposed) {
+      return;
     }
     await persistSessionNow(positionOverrideMs: 0);
   }
@@ -483,6 +504,7 @@ final class PlaybackCoordinator {
     if (_disposed || _queue.state.isEmpty) {
       return;
     }
+    final int epoch = ++_navigationEpoch;
     final QueueNavigationResult res = _queue.next();
     _syncAndroidTransportCallbacks();
     _emit(_state.copyWith(queue: res.state));
@@ -492,21 +514,33 @@ final class PlaybackCoordinator {
     }
     if (res.action == QueueAction.restartCurrent) {
       await _audio.seek(Duration.zero);
+      if (epoch != _navigationEpoch || _disposed) {
+        return;
+      }
       await _audio.play();
       await persistSessionNow(positionOverrideMs: 0);
       return;
     }
     if (res.action == QueueAction.playTrack && res.track != null) {
       if (!await _doesTrackExist(res.track!)) {
+        if (epoch != _navigationEpoch || _disposed) {
+          return;
+        }
         await _handleMissingTrackDuringPlayback(res.track!);
         return;
       }
-      await _ensureLyricsLoaded(res.track!);
+      if (epoch != _navigationEpoch || _disposed) {
+        return;
+      }
+      unawaited(_ensureLyricsLoaded(res.track!));
       final int targetIdx = res.state.currentIndex ?? 0;
       if (_nativePlaylistLoaded) {
         await _audio.jumpToPlaylistIndex(targetIdx);
       } else {
         await _openFullQueueInEngine(autoPlay: true);
+      }
+      if (epoch != _navigationEpoch || _disposed) {
+        return;
       }
       await persistSessionNow(positionOverrideMs: 0);
     }
@@ -518,6 +552,10 @@ final class PlaybackCoordinator {
     if (_disposed || _queue.state.isEmpty) {
       return;
     }
+    final int epoch = ++_navigationEpoch;
+    final bool shouldKeepPlaying =
+        _state.playback.isPlaying ||
+        _state.playback.status == PlaybackStatus.loading;
     final QueueNavigationResult res = _queue.previous(
       currentPositionMs: _state.playback.positionMs,
     );
@@ -526,23 +564,35 @@ final class PlaybackCoordinator {
 
     if (res.action == QueueAction.restartCurrent) {
       await _audio.seek(Duration.zero);
+      if (epoch != _navigationEpoch || _disposed) {
+        return;
+      }
       await persistSessionNow(positionOverrideMs: 0);
       return;
     }
     if (res.action == QueueAction.playTrack && res.track != null) {
       if (!await _doesTrackExist(res.track!)) {
+        if (epoch != _navigationEpoch || _disposed) {
+          return;
+        }
         await _handleMissingTrackDuringPlayback(res.track!);
         return;
       }
-      await _ensureLyricsLoaded(res.track!);
+      if (epoch != _navigationEpoch || _disposed) {
+        return;
+      }
+      unawaited(_ensureLyricsLoaded(res.track!));
       final int targetIdx = res.state.currentIndex ?? 0;
       if (_nativePlaylistLoaded) {
         await _audio.jumpToPlaylistIndex(
           targetIdx,
-          autoPlay: _state.playback.isPlaying,
+          autoPlay: shouldKeepPlaying,
         );
       } else {
-        await _openFullQueueInEngine(autoPlay: _state.playback.isPlaying);
+        await _openFullQueueInEngine(autoPlay: shouldKeepPlaying);
+      }
+      if (epoch != _navigationEpoch || _disposed) {
+        return;
       }
       await persistSessionNow(positionOverrideMs: 0);
     }

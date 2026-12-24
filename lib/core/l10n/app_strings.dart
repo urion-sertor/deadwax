@@ -45,7 +45,7 @@ final class AppStrings {
 
   // Brand & chrome
   String get appTitle => 'DEADWAX';
-  String get sliceBadge => 'S-03 // ARCHIVAL CORE';
+  String get sliceBadge => 'S-04 // THEME ENGINE';
   String get trayReadyBadge => _isEs ? 'BANDEJA ACTIVA' : 'TRAY READY';
   String get gaplessBadge => 'GAPLESS';
   String get coreSkinBadge => 'CORE';
@@ -55,9 +55,10 @@ final class AppStrings {
   String get navShelf => _isEs ? 'COLECCIÓN' : 'SHELF';
   String get navTracks => _isEs ? 'PISTAS' : 'TRACKS';
   String get navUpNext => _isEs ? 'A CONTINUACIÓN' : 'UP NEXT';
+  String get navSkins => 'SKINS';
   String get navFolders => _isEs ? 'CARPETAS' : 'FOLDERS';
   String get navSettings => _isEs ? 'AJUSTES' : 'SETTINGS';
-  String get navNowPlaying => _isEs ? 'EN REPRODUCCIÓN' : 'NOW PLAYING';
+  String get navNowPlaying => _isEs ? 'SONANDO' : 'NOW PLAYING';
   String get backToShelf => _isEs ? 'COLECCIÓN' : 'SHELF';
 
   /// Resolves the user-selected or customized title for the primary album shelf.
@@ -244,15 +245,11 @@ final class AppStrings {
   String get repeatOneTooltip =>
       _isEs ? 'Repetir: pista actual' : 'Repeat: one';
   String get expandPlayerTooltip =>
-      _isEs ? 'Abrir vista En Reproducción' : 'Open Now Playing';
+      _isEs ? 'Abrir vista Sonando' : 'Open Now Playing';
+  String get openSidePanelAction => _isEs ? 'PANEL' : 'PANEL';
+  String get closeSidePanelAction => _isEs ? 'VISTA LIMPIA' : 'FOCUS VIEW';
 
   // Settings screen
-  String get settingsAppearanceTitle =>
-      _isEs ? 'APARIENCIA · ARCHIVAL MUSEUM' : 'APPEARANCE · ARCHIVAL MUSEUM';
-  String get themeObsidianLabel =>
-      _isEs ? 'OBSIDIANA (OSCURO)' : 'OBSIDIAN (DARK)';
-  String get themeCottonPaperLabel =>
-      _isEs ? 'PAPEL ALGODÓN (CLARO)' : 'COTTON PAPER (LIGHT)';
   String get settingsShelfNameTitle =>
       _isEs ? 'NOMBRE DE LA SECCIÓN DE DISCOS' : 'ALBUM SECTION TITLE';
   String get shelfPresetCollection => _isEs ? 'COLECCIÓN' : 'SHELF';
@@ -316,6 +313,62 @@ final class AppStrings {
   String get discordAndroidNote => _isEs
       ? 'Discord IPC por Named Pipe es exclusivo de Windows Desktop. En Android la reproducción continúa en segundo plano vía audio_service.'
       : 'Named Pipe Discord IPC runs on Windows Desktop only. On Android, playback runs in the background via audio_service.';
+
+  // Theme Engine & Skins Gallery (S-04)
+  String get skinsGalleryTitle => 'THEME ENGINE · SKINS';
+  String get skinsGallerySubtitle => _isEs
+      ? 'Cada álbum compatible transforma la paleta, tipografía, textura y artefacto protagonista del reproductor manteniendo intacta la ergonomía.'
+      : 'Each supported album transforms the player palette, typography, texture, and tactile artifact while keeping playback ergonomics intact.';
+  String get skinsAutoDetectionNote => _isEs
+      ? 'Detección automática activa por metadatos normalizados. La asignación y desactivación manual por álbum llegará en S-05 junto al skin Endless.'
+      : 'Automatic normalized metadata matching is active. Manual per-album overrides and skin toggles arrive in S-05 alongside the Endless skin.';
+  String get skinStatusAvailable => _isEs ? 'DISPONIBLE' : 'AVAILABLE';
+  String get skinStatusComingS05 =>
+      _isEs ? 'PRÓXIMAMENTE · S-05' : 'COMING IN S-05';
+  String get skinStatusFallback => _isEs ? 'BASE · FALLBACK' : 'BASE · FALLBACK';
+  String get skinTypographyLabel => _isEs ? 'TIPOGRAFÍA' : 'TYPOGRAPHY';
+  String get skinPaletteLabel => _isEs ? 'PALETA' : 'PALETTE';
+  String get skinMatchedSectionLabel =>
+      _isEs ? 'DETECTADO EN TU BIBLIOTECA' : 'DETECTED IN YOUR LIBRARY';
+  String get skinNoMatchedAlbums => _isEs
+      ? 'Sin discos locales coincidentes todavía'
+      : 'No matching local album detected yet';
+  String get skinOpenAlbumAction => _isEs ? 'ABRIR ÁLBUM' : 'OPEN ALBUM';
+  String get skinPlayAlbumAction => _isEs ? 'REPRODUCIR' : 'PLAY';
+  String get settingsSkinsTitle =>
+      _isEs ? 'THEME ENGINE · SKINS ARTESANALES' : 'THEME ENGINE · ARTISANAL SKINS';
+  String get settingsSkinsSubtitle => _isEs
+      ? 'Los discos compatibles activan su skin automáticamente al abrirlos o reproducirlos. Los controles manuales (activar/desactivar y override por álbum) vivirán aquí en S-05.'
+      : 'Supported albums activate their handcrafted skin automatically when opened or played. Manual toggles and per-album overrides will live here in S-05.';
+  String get openSkinsCatalogAction =>
+      _isEs ? 'EXPLORAR CATÁLOGO DE SKINS' : 'EXPLORE SKINS CATALOG';
+
+  String formatSkinAlbumMatches(int count) {
+    if (_isEs) {
+      return count == 1 ? '1 ÁLBUM ACTIVO' : '$count ÁLBUMES ACTIVOS';
+    }
+    return count == 1 ? '1 ACTIVE ALBUM' : '$count ACTIVE ALBUMS';
+  }
+
+  String get skinNostalgiaDescription => _isEs
+      ? 'Atmósfera nocturna analógica 35mm: bosque oscuro, naranja BMW E30, ventana mecánica de cassette Chrome Type II y acceso directo a the thank yous.'
+      : 'Warm nocturnal 35mm analog mood: pine shadows, BMW E30 orange, mechanical Chrome Type II cassette window, and direct access to the thank yous.';
+  String get skinUnreleasedDescription => _isEs
+      ? 'Atmósfera oscura inspirada en la portada de la moto: grafito cálido, naranja bermellón, tonos arena manila, tarjeta Ampex y navegación Doble Disco.'
+      : 'Dark atmosphere inspired by the motorcycle cover: warm graphite, vermilion orange, manila sand accents, Ampex master card, and Dual-Disc navigation.';
+  String get skinEndlessDescription => _isEs
+      ? 'Monocromo brutalista, scanlines VHS sobrias y barra continua gapless por capítulos. Planificado para S-05.'
+      : 'Brutalist monochrome, subtle VHS scanlines, and continuous gapless chapter bar. Scheduled for S-05.';
+  String get skinCoreDescription => _isEs
+      ? 'Minimalismo oscuro de galería Archival Museum (Obsidiana) con velo ambiental sutil extraído de la carátula.'
+      : 'Dark Archival Museum gallery minimalism (Obsidian) with a subtle ambient veil sampled from album artwork.';
+  String get readLinerNotesCta => _isEs ? 'ABRIR LIBRETO' : 'OPEN LINER NOTES';
+  String get cassetteTapeRunning => _isEs ? 'EN MARCHA' : 'RUNNING';
+  String get cassetteTapeStandby => _isEs ? 'EN ESPERA' : 'STANDBY';
+  String get artworkSourceEmbeddedApic => 'EMBEDDED APIC';
+  String get artworkSourceFolderCover =>
+      _isEs ? 'PORTADA LOCAL HD' : 'FOLDER COVER';
+  String get artworkSourceNone => _isEs ? 'SIN PORTADA' : 'NO ARTWORK';
 
   // Status labels & error messages
   String get statusIdle => _isEs ? 'EN ESPERA' : 'IDLE';

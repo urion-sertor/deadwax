@@ -95,9 +95,18 @@ void main() {
       expect(en.statusPlaying, isNot(equals(es.statusPlaying)));
       expect(en.discordConnected, isNot(equals(es.discordConnected)));
       expect(en.navShelf, isNot(equals(es.navShelf)));
+      expect(en.navNowPlaying, isNot(equals(es.navNowPlaying)));
+      expect(es.navNowPlaying, equals('SONANDO'));
       expect(en.emptyShelfTitle, isNot(equals(es.emptyShelfTitle)));
-      expect(en.themeObsidianLabel, isNot(equals(es.themeObsidianLabel)));
       expect(en.trayQuit, isNot(equals(es.trayQuit)));
+      expect(en.skinsGallerySubtitle, isNot(equals(es.skinsGallerySubtitle)));
+      expect(en.skinStatusAvailable, isNot(equals(es.skinStatusAvailable)));
+      expect(en.skinStatusComingS05, isNot(equals(es.skinStatusComingS05)));
+      expect(en.openSkinsCatalogAction, isNot(equals(es.openSkinsCatalogAction)));
+      expect(en.formatSkinAlbumMatches(2), equals('2 ACTIVE ALBUMS'));
+      expect(es.formatSkinAlbumMatches(2), equals('2 ÁLBUMES ACTIVOS'));
+      expect(en.formatSkinAlbumMatches(1), equals('1 ACTIVE ALBUM'));
+      expect(es.formatSkinAlbumMatches(1), equals('1 ÁLBUM ACTIVO'));
     });
 
     test('parses AppLocale codes and formats multi-disc + liner note album tech lines', () {

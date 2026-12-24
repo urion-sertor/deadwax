@@ -2,7 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/core.dart';
 
-/// Archival Museum color & typography tokens defined in DESIGN.md section 2.
+/// Color, surface, and typography tokens for Deadwax Core (*Archival Museum*)
+/// and artisanal per-album skins (`DESIGN.md` sections 2 & 3).
 @immutable
 final class DeadwaxTokens {
   const DeadwaxTokens({
@@ -19,16 +20,24 @@ final class DeadwaxTokens {
     required this.stateLive,
     required this.stateWarn,
     required this.stateError,
+    this.isDarkOverride,
+    this.progressFillStart,
+    this.progressFillEnd,
+    this.activePillBg,
+    this.activePillFg,
+    this.displayFont = displayFontFamily,
+    this.uiFont = uiFontFamily,
+    this.monoFont = monoFontFamily,
+    this.isDisplayVariableFont = true,
+    this.isUiVariableFont = true,
+    this.isMonoVariableFont = true,
+    this.defaultDisplayWeight = FontWeight.w700,
+    this.displayLetterSpacingRatio = -0.02,
   });
 
-  factory DeadwaxTokens.fromMode(DeadwaxThemeMode mode) {
-    return switch (mode) {
-      DeadwaxThemeMode.obsidian => obsidian,
-      DeadwaxThemeMode.cottonPaper => cottonPaper,
-    };
-  }
+  factory DeadwaxTokens.fromMode(DeadwaxThemeMode mode) => obsidian;
 
-  /// Default Obsidiana dark palette (`DESIGN.md` 2.1).
+  /// Obsidiana dark palette (`DESIGN.md` 2.1).
   static const DeadwaxTokens obsidian = DeadwaxTokens(
     mode: DeadwaxThemeMode.obsidian,
     bgCanvas: Color(0xFF080808),
@@ -45,23 +54,6 @@ final class DeadwaxTokens {
     stateError: Color(0xFFD64531),
   );
 
-  /// Cotton Paper light palette (`DESIGN.md` 2.1).
-  static const DeadwaxTokens cottonPaper = DeadwaxTokens(
-    mode: DeadwaxThemeMode.cottonPaper,
-    bgCanvas: Color(0xFFF6F4EF),
-    bgSurface: Color(0xFFEFEDE7),
-    bgElevated: Color(0xFFE5E2DA),
-    borderHairline: Color(0xFFDCD8CE),
-    inkPrimary: Color(0xFF121211),
-    inkSecondary: Color(0xFF6D6A64),
-    inkMuted: Color(0xFF9A968E),
-    accentPrimary: Color(0xFF121211),
-    accentInverse: Color(0xFFF6F4EF),
-    stateLive: Color(0xFF1F9D55),
-    stateWarn: Color(0xFFB77729),
-    stateError: Color(0xFFBE3422),
-  );
-
   final DeadwaxThemeMode mode;
   final Color bgCanvas;
   final Color bgSurface;
@@ -75,12 +67,38 @@ final class DeadwaxTokens {
   final Color stateLive;
   final Color stateWarn;
   final Color stateError;
+  final bool? isDarkOverride;
+  final Color? progressFillStart;
+  final Color? progressFillEnd;
+  final Color? activePillBg;
+  final Color? activePillFg;
+  final String displayFont;
+  final String uiFont;
+  final String monoFont;
+  final bool isDisplayVariableFont;
+  final bool isUiVariableFont;
+  final bool isMonoVariableFont;
+  final FontWeight defaultDisplayWeight;
+  final double displayLetterSpacingRatio;
 
-  bool get isDark => mode.isDark;
+  bool get isDark => isDarkOverride ?? mode.isDark;
+
+  Color get effectiveProgressStart => progressFillStart ?? accentPrimary;
+  Color get effectiveProgressEnd =>
+      progressFillEnd ?? progressFillStart ?? accentPrimary;
+  bool get hasProgressGradient =>
+      progressFillStart != null &&
+      progressFillEnd != null &&
+      progressFillStart != progressFillEnd;
+
+  Color get effectiveActivePillBg => activePillBg ?? accentPrimary;
+  Color get effectiveActivePillFg => activePillFg ?? accentInverse;
 
   static const String displayFontFamily = 'Syne';
   static const String uiFontFamily = 'DM Sans';
   static const String monoFontFamily = 'JetBrains Mono';
+  static const String caprasimoFontFamily = 'Caprasimo';
+  static const String ibmPlexMonoFontFamily = 'IBM Plex Mono';
 
   static const TextStyle monoBase = TextStyle(
     fontFamily: monoFontFamily,
@@ -88,28 +106,35 @@ final class DeadwaxTokens {
     fontFeatures: <FontFeature>[FontFeature.tabularFigures()],
   );
 
-  /// Display typography (`Syne`, `600`–`700`, tight tracking `-0.02em`).
+  /// Display typography (defaults to `Syne`, or active album skin display font).
   TextStyle display({
     double size = 24,
-    FontWeight weight = FontWeight.w700,
+    FontWeight? weight,
     Color? color,
     double height = 1.15,
     double? letterSpacing,
+    FontStyle fontStyle = FontStyle.normal,
   }) {
+    final FontWeight effectiveWeight = displayFont == caprasimoFontFamily
+        ? FontWeight.w400
+        : (weight ?? defaultDisplayWeight);
     return TextStyle(
-      fontFamily: displayFontFamily,
+      fontFamily: displayFont,
       fontSize: size,
-      fontWeight: weight,
-      fontVariations: <FontVariation>[
-        FontVariation('wght', weight.value.toDouble()),
-      ],
+      fontWeight: effectiveWeight,
+      fontStyle: fontStyle,
+      fontVariations: isDisplayVariableFont
+          ? <FontVariation>[
+              FontVariation('wght', effectiveWeight.value.toDouble()),
+            ]
+          : null,
       color: color ?? inkPrimary,
       height: height,
-      letterSpacing: letterSpacing ?? (-0.02 * size),
+      letterSpacing: letterSpacing ?? (displayLetterSpacingRatio * size),
     );
   }
 
-  /// Reading & UI typography (`DM Sans`, `400`–`600`).
+  /// Reading & UI typography (defaults to `DM Sans`, or skin UI font).
   TextStyle ui({
     double size = 14,
     FontWeight weight = FontWeight.w400,
@@ -117,20 +142,28 @@ final class DeadwaxTokens {
     double height = 1.35,
     double? letterSpacing,
   }) {
+    final bool isMonoUi = uiFont == ibmPlexMonoFontFamily ||
+        uiFont == monoFontFamily;
     return TextStyle(
-      fontFamily: uiFontFamily,
+      fontFamily: uiFont,
+      fontFamilyFallback: isMonoUi
+          ? const <String>['Consolas', 'monospace']
+          : null,
       fontSize: size,
       fontWeight: weight,
-      fontVariations: <FontVariation>[
-        FontVariation('wght', weight.value.toDouble()),
-      ],
+      fontVariations: isUiVariableFont
+          ? <FontVariation>[FontVariation('wght', weight.value.toDouble())]
+          : null,
+      fontFeatures: isMonoUi
+          ? const <FontFeature>[FontFeature.tabularFigures()]
+          : null,
       color: color ?? inkPrimary,
       height: height,
       letterSpacing: letterSpacing,
     );
   }
 
-  /// Tabular instrumentation & catalog typography (`JetBrains Mono`).
+  /// Tabular instrumentation & catalog typography (`JetBrains Mono` / `IBM Plex Mono`).
   TextStyle mono({
     double size = 11,
     FontWeight weight = FontWeight.w500,
@@ -139,13 +172,13 @@ final class DeadwaxTokens {
     double letterSpacing = 0.6,
   }) {
     return TextStyle(
-      fontFamily: monoFontFamily,
+      fontFamily: monoFont,
       fontFamilyFallback: const <String>['Consolas', 'monospace'],
       fontSize: size,
       fontWeight: weight,
-      fontVariations: <FontVariation>[
-        FontVariation('wght', weight.value.toDouble()),
-      ],
+      fontVariations: isMonoVariableFont
+          ? <FontVariation>[FontVariation('wght', weight.value.toDouble())]
+          : null,
       fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
       color: color ?? inkSecondary,
       height: height,

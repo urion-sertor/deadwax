@@ -2,28 +2,19 @@ import '../l10n/app_strings.dart';
 import '../metadata/metadata_normalizer.dart';
 
 /// Visual mode for Deadwax Core (*Archival Museum*, DESIGN.md section 2.1).
+///
+/// Exclusively Obsidiana dark so every nocturnal album skin blends seamlessly.
 enum DeadwaxThemeMode {
-  obsidian('obsidian'),
-  cottonPaper('cotton_paper');
+  obsidian('obsidian');
 
   const DeadwaxThemeMode(this.id);
 
   final String id;
 
-  bool get isDark => this == DeadwaxThemeMode.obsidian;
+  bool get isDark => true;
 
-  static DeadwaxThemeMode fromId(String? raw) {
-    if (raw == null) {
-      return DeadwaxThemeMode.obsidian;
-    }
-    final String normalized = raw.trim().toLowerCase();
-    for (final DeadwaxThemeMode mode in DeadwaxThemeMode.values) {
-      if (mode.id == normalized) {
-        return mode;
-      }
-    }
-    return DeadwaxThemeMode.obsidian;
-  }
+  /// Legacy persisted values (e.g. `cotton_paper`) safely migrate to `obsidian`.
+  static DeadwaxThemeMode fromId(String? raw) => DeadwaxThemeMode.obsidian;
 }
 
 /// Customizable label preset for the primary album collection view.

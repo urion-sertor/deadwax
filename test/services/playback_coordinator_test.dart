@@ -387,5 +387,36 @@ void main() {
       await coldCoordinator.dispose();
       await coldEngine.dispose();
     });
+
+    test('rapid consecutive skipNext calls settle cleanly on final track and keep pause/play responsive', () async {
+      final List<AudioTrack> tracks = <AudioTrack>[
+        makeTrack(1),
+        makeTrack(2),
+        makeTrack(3),
+        makeTrack(4),
+        makeTrack(5),
+      ];
+      await coordinator.playTracks(tracks, contextTitle: 'nostalgia, ULTRA');
+      expect(coordinator.state.playback.isPlaying, isTrue);
+
+      // Fire 4 concurrent rapid skipNext calls without awaiting between taps.
+      await Future.wait<void>(<Future<void>>[
+        coordinator.skipNext(),
+        coordinator.skipNext(),
+        coordinator.skipNext(),
+        coordinator.skipNext(),
+      ]);
+
+      expect(coordinator.state.queue.currentTrack?.title, equals('Track 5'));
+      expect(engine.activeIndex, equals(4));
+      expect(coordinator.state.playback.isPlaying, isTrue);
+
+      // Pause and resume must remain immediately responsive after rapid skips.
+      await coordinator.togglePlayPause();
+      expect(coordinator.state.playback.status, equals(PlaybackStatus.paused));
+
+      await coordinator.togglePlayPause();
+      expect(coordinator.state.playback.status, equals(PlaybackStatus.playing));
+    });
   });
 }

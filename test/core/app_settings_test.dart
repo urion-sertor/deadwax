@@ -43,9 +43,8 @@ void main() {
       expect(unmuted.effectiveVolume, closeTo(0.72, 0.0001));
     });
 
-    test('round-trips JSON serialization and clamps invalid values safely', () {
+    test('round-trips JSON serialization, migrates legacy light mode to obsidian, and clamps invalid values safely', () {
       final AppSettings custom = AppSettings(
-        themeMode: DeadwaxThemeMode.cottonPaper,
         localeOverride: AppLocale.es,
         rootFolders: const <String>['/storage/emulated/0/Music'],
         closeToTray: false,
@@ -58,12 +57,20 @@ void main() {
 
       expect(custom.volume, equals(1.0));
       expect(custom.discordAppId, equals('123456789012345678'));
-      expect(custom.themeMode.isDark, isFalse);
+      expect(custom.themeMode, equals(DeadwaxThemeMode.obsidian));
+      expect(custom.themeMode.isDark, isTrue);
 
       final Map<String, Object?> json = custom.toJson();
       final AppSettings decoded = AppSettings.fromJson(json);
       expect(decoded, equals(custom));
       expect(decoded.hashCode, equals(custom.hashCode));
+
+      // Legacy saved cotton_paper mode safely migrates to obsidian.
+      final AppSettings migrated = AppSettings.fromJson(<String, Object?>{
+        ...json,
+        'themeMode': 'cotton_paper',
+      });
+      expect(migrated.themeMode, equals(DeadwaxThemeMode.obsidian));
     });
 
     test('supports customizable shelf title presets and custom user title', () {

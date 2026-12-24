@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/core.dart';
 import '../../services/services.dart';
 import '../theme/deadwax_tokens.dart';
+import '../themes/theme_engine.dart';
 import '../widgets/liner_notes_panel.dart';
 import '../widgets/transport_bars.dart';
 import '../widgets/up_next_queue_panel.dart';
@@ -13,6 +14,7 @@ import 'album_detail_view.dart';
 import 'folders_and_settings_views.dart';
 import 'now_playing_view.dart';
 import 'shelf_view.dart';
+import 'skins_gallery_view.dart';
 
 /// Top-level navigation destinations in Deadwax Core.
 enum DeadwaxDestination {
@@ -21,6 +23,7 @@ enum DeadwaxDestination {
   tracks,
   upNext,
   nowPlaying,
+  skins,
   folders,
   settings,
 }
@@ -76,6 +79,7 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
   DeadwaxDestination _lastNonNowPlayingDestination = DeadwaxDestination.shelf;
   String? _selectedAlbumId;
   NowPlayingTab _nowPlayingTab = NowPlayingTab.tracklist;
+  bool _isNowPlayingSidePanelOpen = false;
   final List<({DeadwaxDestination destination, String? albumId})> _navHistory =
       <({DeadwaxDestination destination, String? albumId})>[];
   late final ValueNotifier<PlaybackSnapshot> _livePlaybackNotifier;
@@ -293,6 +297,7 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
         _destination = _lastNonNowPlayingDestination;
       } else {
         _lastNonNowPlayingDestination = _destination;
+        _isNowPlayingSidePanelOpen = false;
         _destination = DeadwaxDestination.nowPlaying;
       }
     });
@@ -301,13 +306,15 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
   void _openOrToggleDesktopTab(NowPlayingTab tab) {
     setState(() {
       if (_destination == DeadwaxDestination.nowPlaying &&
+          _isNowPlayingSidePanelOpen &&
           _nowPlayingTab == tab) {
-        _destination = _lastNonNowPlayingDestination;
+        _isNowPlayingSidePanelOpen = false;
       } else {
         if (_destination != DeadwaxDestination.nowPlaying) {
           _lastNonNowPlayingDestination = _destination;
         }
         _nowPlayingTab = tab;
+        _isNowPlayingSidePanelOpen = true;
         _destination = DeadwaxDestination.nowPlaying;
       }
     });
@@ -417,19 +424,6 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
     });
     await widget.storageService.saveSettings(next);
     _syncTray();
-  }
-
-  Future<void> _handleChangeThemeMode(DeadwaxThemeMode mode) async {
-    await _updateSettings(_settings.copyWith(themeMode: mode));
-    await widget.trayService.setWindowTheme(isDark: mode.isDark);
-  }
-
-  Future<void> _handleToggleThemeQuick() async {
-    final DeadwaxThemeMode next =
-        _settings.themeMode == DeadwaxThemeMode.obsidian
-        ? DeadwaxThemeMode.cottonPaper
-        : DeadwaxThemeMode.obsidian;
-    await _handleChangeThemeMode(next);
   }
 
   Future<void> _handleChangeLocale(AppLocale locale) async {
@@ -648,6 +642,14 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
                   unawaited(widget.coordinator.addToQueue(track));
                   _showSoberNotice(_strings.addedToQueueNotice);
                 },
+                onPlayAlbumTrackAt: (Album album, int trackIdx) {
+                  unawaited(
+                    widget.coordinator.playAlbum(
+                      album,
+                      startTrackIndex: trackIdx,
+                    ),
+                  );
+                },
               );
             },
           );
@@ -822,7 +824,29 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
     );
   }
 
+  DeadwaxTokens _resolveDesktopTransportTokens(DeadwaxTokens coreTokens) {
+    if (_destination == DeadwaxDestination.nowPlaying) {
+      final Album? activeAlbum =
+          _resolveActiveTrackAlbum() ?? _findAlbumById(_selectedAlbumId);
+      return ThemeEngine.resolveTokensForAlbum(
+        activeAlbum,
+        coreMode: _settings.themeMode,
+      ).tokens;
+    }
+    if (_destination == DeadwaxDestination.albumDetail) {
+      final Album? selectedAlbum = _findAlbumById(_selectedAlbumId);
+      return ThemeEngine.resolveTokensForAlbum(
+        selectedAlbum,
+        coreMode: _settings.themeMode,
+      ).tokens;
+    }
+    return coreTokens;
+  }
+
   Widget _buildDesktopLayout(DeadwaxTokens tokens, AppStrings strings) {
+    final DeadwaxTokens transportTokens = _resolveDesktopTransportTokens(
+      tokens,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -870,8 +894,9 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
               isMuted: _settings.isMuted,
               effectiveVolume: _settings.effectiveVolume,
               isNowPlayingOpen: _destination == DeadwaxDestination.nowPlaying,
+              isSidePanelOpen: _isNowPlayingSidePanelOpen,
               activeNowPlayingTab: _nowPlayingTab,
-              tokens: tokens,
+              tokens: transportTokens,
               strings: strings,
               onToggleNowPlaying: _toggleDesktopNowPlaying,
               onOpenTab: _openOrToggleDesktopTab,
@@ -1037,20 +1062,6 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
             ),
             const SizedBox(width: 8),
           ],
-          IconButton(
-            key: const Key('quick-theme-toggle-button'),
-            mouseCursor: SystemMouseCursors.click,
-            visualDensity: VisualDensity.compact,
-            onPressed: _handleToggleThemeQuick,
-            icon: Icon(
-              tokens.isDark
-                  ? Icons.wb_sunny_outlined
-                  : Icons.nights_stay_outlined,
-              size: 17,
-              color: tokens.inkSecondary,
-            ),
-          ),
-          const SizedBox(width: 4),
           SizedBox(
             height: 30,
             child: OutlinedButton(
@@ -1134,7 +1145,29 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
             icon: Icons.album_outlined,
             selected: _destination == DeadwaxDestination.nowPlaying,
             tokens: tokens,
-            onTap: () => _navigateTo(DeadwaxDestination.nowPlaying),
+            onTap: () {
+              setState(() {
+                _isNowPlayingSidePanelOpen = false;
+              });
+              _navigateTo(DeadwaxDestination.nowPlaying);
+            },
+          ),
+          _SidebarNavItem(
+            key: const Key('nav-skins'),
+            label: strings.navSkins,
+            badge: () {
+              final int count = _library.albums
+                  .where(
+                    (Album a) =>
+                        ThemeEngine.activeSpecForAlbum(a).id.isArtisanal,
+                  )
+                  .length;
+              return count > 0 ? count.toString() : null;
+            }(),
+            icon: Icons.layers_outlined,
+            selected: _destination == DeadwaxDestination.skins,
+            tokens: tokens,
+            onTap: () => _navigateTo(DeadwaxDestination.skins),
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -1275,7 +1308,9 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
             key: const Key('mobile-nav-settings'),
             label: strings.navSettings,
             icon: Icons.tune,
-            selected: current == DeadwaxDestination.settings,
+            selected:
+                current == DeadwaxDestination.settings ||
+                current == DeadwaxDestination.skins,
             tokens: tokens,
             onTap: () => _navigateTo(DeadwaxDestination.settings),
           ),
@@ -1405,11 +1440,14 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
           activeLyrics: _coordState.activeLyrics,
           isLoadingLyrics: _coordState.isLoadingLyrics,
           selectedTab: _nowPlayingTab,
+          isSidePanelOpen: _isNowPlayingSidePanelOpen,
           isDesktopPlatform: widget.isDesktopPlatform,
           tokens: tokens,
           strings: strings,
           onSelectTab: (NowPlayingTab tab) =>
               setState(() => _nowPlayingTab = tab),
+          onSetSidePanelOpen: (bool open) =>
+              setState(() => _isNowPlayingSidePanelOpen = open),
           onOpenAlbumDetail: _openAlbumDetail,
           onPlayAlbumTrackAt: (int idx) {
             if (contextAlbum != null) {
@@ -1438,6 +1476,18 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
               unawaited(widget.coordinator.clearUserQueue()),
         );
 
+      case DeadwaxDestination.skins:
+        return SkinsGalleryView(
+          albums: _library.albums,
+          coreMode: _settings.themeMode,
+          tokens: tokens,
+          strings: strings,
+          onOpenAlbum: _openAlbumDetail,
+          onPlayAlbum: (Album album) =>
+              unawaited(widget.coordinator.playAlbum(album)),
+          onBack: isDesktopWide ? null : _handleBackNavigation,
+        );
+
       case DeadwaxDestination.folders:
         return FoldersManagerView(
           rootFolders: _settings.rootFolders,
@@ -1461,14 +1511,13 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
       case DeadwaxDestination.settings:
         return SettingsView(
           settings: _settings,
+          albums: _library.albums,
           activeLocale: _activeLocale,
           isDesktopPlatform: widget.isDesktopPlatform,
           discordSnapshot: _discordState,
           playbackSnapshot: _coordState.playback,
           tokens: tokens,
           strings: strings,
-          onChangeThemeMode: (DeadwaxThemeMode mode) =>
-              unawaited(_handleChangeThemeMode(mode)),
           onChangeShelfPreset: (ShelfTitlePreset preset) => unawaited(
             _updateSettings(_settings.copyWith(shelfTitlePreset: preset)),
           ),
@@ -1483,6 +1532,8 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
           ),
           onChangeLocale: (AppLocale loc) =>
               unawaited(_handleChangeLocale(loc)),
+          onOpenSkinsCatalog: () => _navigateTo(DeadwaxDestination.skins),
+          onOpenAlbum: _openAlbumDetail,
           onChangeCloseToTray: (bool enabled) => unawaited(
             _updateSettings(_settings.copyWith(closeToTray: enabled)),
           ),
@@ -1525,12 +1576,16 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
         }
         _selectedAlbumId = album.id;
         _nowPlayingTab = NowPlayingTab.linerNotes;
+        _isNowPlayingSidePanelOpen = true;
         _destination = DeadwaxDestination.nowPlaying;
       });
       return;
     }
 
-    final DeadwaxTokens tokens = _tokens;
+    final DeadwaxTokens tokens = ThemeEngine.resolveTokensForAlbum(
+      album,
+      coreMode: _settings.themeMode,
+    ).tokens;
     final AppStrings strings = _strings;
     showModalBottomSheet<void>(
       context: context,
