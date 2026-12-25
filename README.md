@@ -14,10 +14,14 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/urion-sertor/deadwax/releases/latest"><img src="https://img.shields.io/badge/Download-Windows%20%7C%20Android-F8F8F8?style=flat-square&labelColor=080808&color=F8F8F8" alt="Download Latest Release" /></a>
   <a href=".github/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-Hygiene%20%7C%20Analyze%20%7C%20Tests-0E0E0E?style=flat-square&labelColor=080808&color=33C26A" alt="CI" /></a>
-  <img src="https://img.shields.io/badge/Platforms-Windows%20%7C%20Android-0E0E0E?style=flat-square&labelColor=080808&color=F8F8F8" alt="Platforms" />
   <img src="https://img.shields.io/badge/Audio-libmpv%20Gapless-0E0E0E?style=flat-square&labelColor=080808&color=8A8A8A" alt="Audio Engine" />
   <img src="https://img.shields.io/badge/Storage-100%25%20Local--First-0E0E0E?style=flat-square&labelColor=080808&color=8A8A8A" alt="Local-First" />
+</p>
+
+<p align="center">
+  <strong>Download:</strong> <a href="https://github.com/urion-sertor/deadwax/releases/latest">Latest GitHub Release</a> · <sub>Windows installer (<code>.exe</code>), portable <code>.zip</code> &amp; Android <code>.apk</code></sub>
 </p>
 
 ---
@@ -231,3 +235,11 @@ When `android/key.properties` is absent (such as on stateless CI runners), [`and
 - Delivery slices & V2 backlog: [`SLICES.md`](SLICES.md)
 
 **Planned for V2:** Info & Changelog panel, open synced lyrics & song annotations (LRCLIB / Genius), Liked Songs collection, dedicated Artist pages, listening history with CSV export, additional artisanal mixtape skins (starting with `Owl Pharaoh`), Android pure SAF mode, and floating Windows mini-player.
+
+---
+
+## License
+
+Copyright © 2026 Oriol Torres (`urion-sertor`). **All Rights Reserved.**
+
+This repository is public as a technical portfolio and engineering case study. You may read the source code, architecture, and tests, and download official releases for personal, non-commercial use, but no license is granted to copy, modify, redistribute, or use this software or its assets commercially without explicit written permission.

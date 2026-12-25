@@ -65,7 +65,7 @@ Para evitar duplicar lógica de reproducción entre discos, todo skin en `lib/ui
 
 ## 4. Especificación de los 3 Skins Artesanales + Fallback
 
-> **Nota de refinación tipográfica (S-04 / S-05):** Las tipografías listadas abajo para cada skin artesanal son una base inicial. Antes de implementar cada skin (`nostalgia, ULTRA`, `Unreleased, MISC.`, `Endless`), se consensuará con el usuario el uso de la **tipografía literal o lo más fiel posible al diseño físico/portada de cada disco** (empaquetada localmente para fidelidad 100 % offline).
+> **Tipografía empaquetada localmente (SIL OFL):** Cada skin artesanal usa fuentes locales empaquetadas en `assets/fonts/` fieles al diseño físico de cada portada para garantizar fidelidad 100 % offline.
 
 ### 4.1 Skin `nostalgia, ULTRA` (2011 · Mixtape · 35mm / Cassette)
 - **Atmósfera:** Analógico cálido nocturno inspirado en fotografía Kodak 35mm, bosque oscuro y el naranja BMW E30 M3.
@@ -74,7 +74,7 @@ Para evitar duplicar lógica de reproducción entre discos, todo skin en `lib/ui
   - Superficie: `#0D1510` (72 % opacidad) · Borde hairline: `rgba(244, 236, 216, 0.14)`.
   - Tintas: crema papel `#F4ECD8` (primaria) y `#A7AA9B` (secundaria).
   - Acento y barra de progreso: naranja E30 `#EF6A2D` → ámbar cálido `#F5A24C`.
-- **Tipografía:** Display en `Instrument Serif` (*italic* para el título `nostalgia, ULTRA`), UI en `Plus Jakarta Sans`, instrumentación en `JetBrains Mono`.
+- **Tipografía:** Display en `Caprasimo` (`nostalgia,`) + `IBM Plex Mono` (`ULTRA.`) fiel a la carátula, UI en `DM Sans` e instrumentación en `IBM Plex Mono` / `JetBrains Mono`.
 - **Artefacto protagonista:** Ventana mecánica de cassette (*Chrome Type II*) con dos carretes de rotación lenta al reproducir (respetando reducción de movimiento y pausa), contador analógico (`COUNTER: A-03`) y acceso directo destacado al libreto real (`the thank yous` extraído del `.rtf`).
 
 ### 4.2 Skin `Unreleased, MISC.` (2013 · Archivo Bootleg · Doble Disco)

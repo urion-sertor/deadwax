@@ -15,14 +15,14 @@ Local-first cross-platform music player (`Flutter` / `Dart` targeting **Windows 
 ## Architecture boundaries
 
 - `lib/core/`: **pure Dart only** (domain models, metadata/filename normalizer, multi-disc grouper, artwork priority resolver, `.lrc`/`.rtf` parsers, `SkinResolver`, queue state machine, Discord payload builder). **Never import `package:flutter/*`, `media_kit`, `audio_service`, or platform IPC/filesystem plugins.**
-- `lib/services/`: platform I/O adapters (`media_kit`, `audio_service`, filesystem scanner, local index cache, Windows Named Pipe Discord RPC, Cover Art Archive lookup, Windows system tray).
+- `lib/services/`: platform I/O adapters (`media_kit`, `audio_service`, filesystem scanner, local index cache, Windows Named Pipe Discord RPC with persistent local cover map, Windows system tray).
 - `lib/ui/`: Flutter screens, `ThemeEngine`, shared player controls, and artisanal album skins. Follow `DESIGN.md` strictly.
 
 ## Non-negotiable rules
 
 - **Zero copyrighted media in Git:** NEVER commit audio files (`*.mp3`, `*.flac`, `*.wav`, `*.m4a`, etc.), local covers, `music-example/`, `.lrc`, `.rtf`, `.zip`, `.env`, or `discord_covers.json`. Verify `git status` before every commit.
 - **TDD (`flutter test`) is mandatory** for `lib/core/` (all `WHEN/THEN` rules in `SPEC.md`). **Zero TDD** on visual skins, animations, layout, or shaders.
-- **Resilient IPC:** Discord RPC failures (Discord closed, pipe error, offline cover lookup) must NEVER block, delay, or crash audio playback.
+- **Resilient IPC:** Discord RPC failures (Discord closed, pipe error, unreachable cover URL) must NEVER block, delay, or crash audio playback.
 - **Read-only audio files:** never modify or overwrite the user's audio files or tags on disk in V1.
 - **Anti-AI-slop UI:** follow `DESIGN.md` tokens and per-album craft; no generic neon glow, no nested cards inside cards, no silent truncation bugs on long track titles; verify both Windows Desktop and Android Mobile layouts.
 

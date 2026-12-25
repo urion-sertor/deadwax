@@ -14,10 +14,14 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/urion-sertor/deadwax/releases/latest"><img src="https://img.shields.io/badge/Descargar-Windows%20%7C%20Android-F8F8F8?style=flat-square&labelColor=080808&color=F8F8F8" alt="Descargar última versión" /></a>
   <a href=".github/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-Higiene%20%7C%20Analyze%20%7C%20Tests-0E0E0E?style=flat-square&labelColor=080808&color=33C26A" alt="CI" /></a>
-  <img src="https://img.shields.io/badge/Plataformas-Windows%20%7C%20Android-0E0E0E?style=flat-square&labelColor=080808&color=F8F8F8" alt="Plataformas" />
   <img src="https://img.shields.io/badge/Audio-libmpv%20Gapless-0E0E0E?style=flat-square&labelColor=080808&color=8A8A8A" alt="Motor de Audio" />
   <img src="https://img.shields.io/badge/Datos-100%25%20Local--First-0E0E0E?style=flat-square&labelColor=080808&color=8A8A8A" alt="Local-First" />
+</p>
+
+<p align="center">
+  <strong>Descarga:</strong> <a href="https://github.com/urion-sertor/deadwax/releases/latest">Última Release en GitHub</a> · <sub>Instalador Windows (<code>.exe</code>), <code>.zip</code> portable y <code>.apk</code> Android</sub>
 </p>
 
 ---
@@ -231,3 +235,11 @@ Si `android/key.properties` no existe (por ejemplo en GitHub Actions CI), [`andr
 - Plan de slices y backlog V2: [`SLICES.md`](SLICES.md)
 
 **Previsto para V2:** panel de *Info* y *Changelog*, letras sincronizadas abiertas y anotaciones por canción (LRCLIB / Genius), canciones favoritas (*Me gusta*), páginas dedicadas por artista, historial de reproducciones exportable a CSV, nuevos *skins* artesanales (empezando por `Owl Pharaoh`), modo Android SAF puro y mini-reproductor flotante en Windows.
+
+---
+
+## Licencia
+
+Copyright © 2026 Oriol Torres (`urion-sertor`). **Todos los derechos reservados (*All Rights Reserved*).**
+
+Este repositorio es público como pieza de portfolio técnico y caso de estudio. Puedes revisar el código fuente, la arquitectura y los tests, así como descargar las *releases* oficiales para uso personal y no comercial, pero no se concede licencia para copiar, modificar, redistribuir ni utilizar comercialmente este software o sus recursos sin autorización expresa por escrito.
