@@ -27,6 +27,44 @@ class AlbumArtworkView extends StatelessWidget {
   final double? size;
   final bool showHairlineBorder;
 
+  Widget _buildImageContent(
+    BuildContext context, {
+    required String cleanPath,
+    required double logicalWidth,
+  }) {
+    final double dpr = MediaQuery.devicePixelRatioOf(context);
+    final bool isSmallThumb = logicalWidth <= 64;
+    // Decode tightly to the actual rendered box (with clean oversampling for
+    // crisp typography on high-DPI displays) instead of decoding small shelf
+    // thumbnails at 1280px, saving significant RAM across large libraries.
+    final int decodeWidth = isSmallThumb
+        ? (logicalWidth * dpr * 2.0).round().clamp(96, 256)
+        : (logicalWidth * dpr * 1.75).round().clamp(256, 1024);
+
+    return Image.file(
+      File(cleanPath),
+      fit: BoxFit.cover,
+      width: double.infinity,
+      height: double.infinity,
+      cacheWidth: decodeWidth,
+      filterQuality: FilterQuality.high,
+      isAntiAlias: true,
+      gaplessPlayback: true,
+      errorBuilder: (
+        BuildContext context,
+        Object error,
+        StackTrace? stackTrace,
+      ) {
+        return _ArchivalVinylPlaceholder(
+          tokens: tokens,
+          catalogNumber: catalogNumber,
+          title: title,
+          compact: isSmallThumb,
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final String? cleanPath = artworkPath?.trim();
@@ -34,37 +72,27 @@ class AlbumArtworkView extends StatelessWidget {
 
     Widget content;
     if (hasFile) {
-      final double dpr = MediaQuery.devicePixelRatioOf(context);
-      final bool isSmallThumb = size != null && size! <= 64;
-      final double logicalEstimate = size ?? 440.0;
-      // Oversample 2x with mipmap trilinear filtering (`FilterQuality.medium`)
-      // so crisp cover typography stays razor-sharp across Album Detail, Shelf,
-      // and large Now Playing views without aliasing.
-      final int decodeWidth = isSmallThumb
-          ? (logicalEstimate * dpr * 2.0).round().clamp(128, 320)
-          : (logicalEstimate * dpr * 2.0).round().clamp(512, 1280);
-      content = Image.file(
-        File(cleanPath),
-        fit: BoxFit.cover,
-        width: double.infinity,
-        height: double.infinity,
-        cacheWidth: decodeWidth,
-        filterQuality: FilterQuality.high,
-        isAntiAlias: true,
-        gaplessPlayback: true,
-        errorBuilder: (
-          BuildContext context,
-          Object error,
-          StackTrace? stackTrace,
-        ) {
-          return _ArchivalVinylPlaceholder(
-            tokens: tokens,
-            catalogNumber: catalogNumber,
-            title: title,
-            compact: size != null && size! <= 64,
-          );
-        },
-      );
+      if (size != null) {
+        content = _buildImageContent(
+          context,
+          cleanPath: cleanPath,
+          logicalWidth: size!,
+        );
+      } else {
+        content = LayoutBuilder(
+          builder: (BuildContext ctx, BoxConstraints constraints) {
+            final double width =
+                constraints.maxWidth.isFinite && constraints.maxWidth > 0
+                ? constraints.maxWidth
+                : 320.0;
+            return _buildImageContent(
+              ctx,
+              cleanPath: cleanPath,
+              logicalWidth: width,
+            );
+          },
+        );
+      }
     } else {
       content = _ArchivalVinylPlaceholder(
         tokens: tokens,

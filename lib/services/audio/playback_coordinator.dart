@@ -120,6 +120,8 @@ final class PlaybackCoordinator {
 
   void _syncAndroidTransportCallbacks() {
     _audio.bindQueueTransportCallbacks(
+      onPlay: play,
+      onPause: pause,
       onSkipNext: skipNext,
       onSkipPrevious: skipPrevious,
       hasNext: _queue.state.hasNext,
@@ -656,7 +658,17 @@ final class PlaybackCoordinator {
     await _audio.togglePlayPause();
   }
 
-  Future<void> play() => _audio.play();
+  Future<void> play() async {
+    if (_disposed) {
+      return;
+    }
+    if (!_state.playback.hasTrack && _queue.state.currentTrack != null) {
+      await _openFullQueueInEngine(autoPlay: true);
+      return;
+    }
+    await _audio.play();
+  }
+
   Future<void> pause() => _audio.pause();
 
   Future<void> seek(Duration position) async {

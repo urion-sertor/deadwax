@@ -126,6 +126,8 @@ final class _FakeGaplessAudioEngine implements AudioEngineController {
 
   @override
   void bindQueueTransportCallbacks({
+    Future<void> Function()? onPlay,
+    Future<void> Function()? onPause,
     Future<void> Function()? onSkipNext,
     Future<void> Function()? onSkipPrevious,
     bool hasNext = false,

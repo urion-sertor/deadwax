@@ -12,8 +12,9 @@
 
 #include "win32_window.h"
 
-// Top-level Win32 window hosting Deadwax's Flutter view, native Windows System
-// Tray icon/menu, close-to-tray interception, and hardware media key handling.
+// Top-level Win32 window hosting Deadwax's frameless integrated Flutter view,
+// native Windows System Tray icon/menu, close-to-tray interception, and
+// hardware media key handling.
 class FlutterWindow : public Win32Window {
  public:
   explicit FlutterWindow(const flutter::DartProject& project);
@@ -31,6 +32,8 @@ class FlutterWindow : public Win32Window {
   void HandleMethodCall(
       const flutter::MethodCall<flutter::EncodableValue>& call,
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
+  void ApplyFramelessFrameStyle();
+  void EmitWindowState(bool force = false);
   void EnsureTrayIcon(bool force_modify = false);
   void RemoveTrayIcon();
   void ShowTrayContextMenu(HWND hwnd);
@@ -54,6 +57,9 @@ class FlutterWindow : public Win32Window {
   bool has_track_ = false;
   bool can_skip_next_ = false;
   bool can_skip_previous_ = false;
+  bool last_emitted_maximized_ = false;
+  bool last_emitted_hidden_ = false;
+  bool has_emitted_window_state_ = false;
   UINT taskbar_created_msg_ = 0;
 
   std::wstring tooltip_text_ = L"Deadwax";

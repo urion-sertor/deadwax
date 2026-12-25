@@ -7,6 +7,7 @@ import '../../core/core.dart';
 import '../../services/services.dart';
 import '../theme/deadwax_tokens.dart';
 import '../themes/theme_engine.dart';
+import '../widgets/desktop_window_chrome.dart';
 import '../widgets/liner_notes_panel.dart';
 import '../widgets/transport_bars.dart';
 import '../widgets/up_next_queue_panel.dart';
@@ -91,7 +92,10 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
   StreamSubscription<void>? _discordCoversSub;
   StreamSubscription<LibraryScanProgress>? _scanSub;
   StreamSubscription<DesktopShellCommand>? _trayCmdSub;
+  StreamSubscription<DesktopWindowState>? _windowStateSub;
 
+  DesktopWindowState _windowState = const DesktopWindowState();
+  DesktopIntegrationState _desktopIntegration = const DesktopIntegrationState();
   bool _globalKeyboardHandlerAttached = false;
   bool _swallowedSpaceDown = false;
 
@@ -184,10 +188,25 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
     _trayCmdSub = widget.trayService.commandStream.listen(
       _handleDesktopCommand,
     );
+    _windowState = widget.trayService.currentWindowState;
+    _windowStateSub = widget.trayService.windowStateStream.listen((
+      DesktopWindowState next,
+    ) {
+      if (!mounted || next == _windowState) {
+        return;
+      }
+      setState(() {
+        _windowState = next;
+      });
+    });
 
     unawaited(
       widget.trayService.setWindowTheme(isDark: _settings.themeMode.isDark),
     );
+    if (widget.isDesktopPlatform) {
+      unawaited(widget.trayService.queryWindowState());
+      unawaited(_refreshDesktopIntegration());
+    }
     _syncTray();
 
     if (widget.androidStorageService.isAndroid) {
@@ -223,6 +242,7 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
     unawaited(_discordCoversSub?.cancel());
     unawaited(_scanSub?.cancel());
     unawaited(_trayCmdSub?.cancel());
+    unawaited(_windowStateSub?.cancel());
     _livePlaybackNotifier.dispose();
     super.dispose();
   }
@@ -426,6 +446,39 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
     await widget.coordinator.persistSessionNow();
     await widget.discordController.clearActivity();
     await widget.trayService.quitApplication();
+  }
+
+  Future<void> _refreshDesktopIntegration() async {
+    final DesktopIntegrationState state =
+        await widget.trayService.queryDesktopIntegration();
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _desktopIntegration = state;
+    });
+  }
+
+  Future<void> _handleToggleDesktopShortcut(bool enabled) async {
+    final DesktopIntegrationState next =
+        await widget.trayService.setDesktopShortcut(enabled: enabled);
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _desktopIntegration = next;
+    });
+  }
+
+  Future<void> _handleToggleStartMenuShortcut(bool enabled) async {
+    final DesktopIntegrationState next =
+        await widget.trayService.setStartMenuShortcut(enabled: enabled);
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _desktopIntegration = next;
+    });
   }
 
   Future<void> _refreshAndroidStorageState({required bool initialCheck}) async {
@@ -912,17 +965,29 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
             _handleBackNavigation();
           }
         },
-        child: Scaffold(
-          backgroundColor: tokens.bgCanvas,
-          body: SafeArea(
-            child: LayoutBuilder(
-              builder: (BuildContext context, BoxConstraints constraints) {
-                final bool isDesktopWide = constraints.maxWidth >= 960;
-                if (isDesktopWide) {
-                  return _buildDesktopLayout(tokens, strings);
-                }
-                return _buildMobileLayout(tokens, strings);
-              },
+        child: TickerMode(
+          // Pause all UI animation tickers (cassette reels, marquee, etc.)
+          // while Deadwax is hidden in the Windows System Tray so background
+          // playback keeps CPU/GPU overhead near zero.
+          enabled: !(widget.isDesktopPlatform && _windowState.isHidden),
+          child: Scaffold(
+            backgroundColor: tokens.bgCanvas,
+            body: SafeArea(
+              child: LayoutBuilder(
+                builder: (BuildContext context, BoxConstraints constraints) {
+                  // Guard against degenerate OS minimize/transition viewports
+                  // (e.g. 0x0 or tiny Win32 taskbar minimize frames).
+                  if (constraints.maxWidth < 200 ||
+                      constraints.maxHeight < 200) {
+                    return const SizedBox.shrink();
+                  }
+                  final bool isDesktopWide = constraints.maxWidth >= 960;
+                  if (isDesktopWide) {
+                    return _buildDesktopLayout(tokens, strings);
+                  }
+                  return _buildMobileLayout(tokens, strings);
+                },
+              ),
             ),
           ),
         ),
@@ -1107,96 +1172,21 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
     AppStrings strings, {
     required bool isWide,
   }) {
-    return Container(
-      height: 48,
-      color: tokens.bgSurface,
-      padding: EdgeInsets.symmetric(horizontal: isWide ? 20 : 14),
-      child: Row(
-        children: <Widget>[
-          Text(
-            strings.appTitle,
-            style: tokens.display(
-              size: 17,
-              letterSpacing: 2.2,
-            ),
-          ),
-          if (isWide) ...<Widget>[
-            const SizedBox(width: 12),
-            Text(
-              strings.sliceBadge,
-              style: tokens.mono(
-                size: 10.5,
-                color: tokens.inkMuted,
-                letterSpacing: 1.0,
-              ),
-            ),
-          ],
-          const Spacer(),
-          if (isWide && widget.isDesktopPlatform) ...<Widget>[
-            InkWell(
-              key: const Key('tray-ready-button'),
-              mouseCursor: SystemMouseCursors.click,
-              onTap: () => unawaited(widget.trayService.hideToTray()),
-              borderRadius: const BorderRadius.all(Radius.circular(2)),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                decoration: BoxDecoration(
-                  border: Border.all(color: tokens.borderHairline),
-                  borderRadius: const BorderRadius.all(Radius.circular(2)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Container(
-                      width: 6,
-                      height: 6,
-                      decoration: BoxDecoration(
-                        color: tokens.stateLive,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      strings.trayReadyBadge,
-                      style: tokens.mono(
-                        size: 10,
-                        color: tokens.inkSecondary,
-                        letterSpacing: 0.9,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-          ],
-          SizedBox(
-            height: 30,
-            child: OutlinedButton(
-              key: const Key('locale-toggle-button'),
-              onPressed: _handleToggleLocaleQuick,
-              style: OutlinedButton.styleFrom(
-                enabledMouseCursor: SystemMouseCursors.click,
-                foregroundColor: tokens.inkPrimary,
-                side: BorderSide(color: tokens.borderHairline),
-                minimumSize: const Size(44, 30),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                shape: const RoundedRectangleBorder(
-                  borderRadius: BorderRadius.all(Radius.circular(2)),
-                ),
-              ),
-              child: Text(
-                _activeLocale.code,
-                style: tokens.mono(
-                  size: 10.5,
-                  weight: FontWeight.w600,
-                  color: tokens.inkPrimary,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
+    return DeadwaxTopChromeBar(
+      tokens: tokens,
+      strings: strings,
+      activeLocale: _activeLocale,
+      isDesktopPlatform: widget.isDesktopPlatform,
+      isWideLayout: isWide,
+      isWindowMaximized: _windowState.isMaximized,
+      onToggleLocale: _handleToggleLocaleQuick,
+      onStartWindowDrag: () => unawaited(widget.trayService.startWindowDrag()),
+      onStartWindowResize: (String edge) =>
+          unawaited(widget.trayService.startWindowResize(edge)),
+      onMinimizeWindow: () => unawaited(widget.trayService.minimizeWindow()),
+      onToggleMaximizeWindow: () =>
+          unawaited(widget.trayService.toggleMaximizeWindow()),
+      onCloseWindow: () => unawaited(widget.trayService.closeWindow()),
     );
   }
 
@@ -1658,6 +1648,13 @@ class _DeadwaxShellScreenState extends State<DeadwaxShellScreen>
             _updateSettings(_settings.copyWith(closeToTray: enabled)),
           ),
           onHideToTrayNow: () => unawaited(widget.trayService.hideToTray()),
+          desktopIntegration: _desktopIntegration,
+          onToggleDesktopShortcut: (bool enabled) =>
+              unawaited(_handleToggleDesktopShortcut(enabled)),
+          onToggleStartMenuShortcut: (bool enabled) =>
+              unawaited(_handleToggleStartMenuShortcut(enabled)),
+          onOpenInstallDirectory: () =>
+              unawaited(widget.trayService.openInstallDirectory()),
           onToggleDiscordEnabled: (bool enabled) async {
             await widget.discordController.setEnabled(enabled);
             await _updateSettings(

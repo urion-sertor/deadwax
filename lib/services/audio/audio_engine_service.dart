@@ -45,6 +45,8 @@ abstract interface class AudioEngineController {
   Future<void> setRepeatMode(RepeatMode mode) async {}
 
   void bindQueueTransportCallbacks({
+    Future<void> Function()? onPlay,
+    Future<void> Function()? onPause,
     Future<void> Function()? onSkipNext,
     Future<void> Function()? onSkipPrevious,
     bool hasNext = false,
@@ -89,6 +91,7 @@ final class MediaKitAudioEngineService implements AudioEngineController {
         config: const AudioServiceConfig(
           androidNotificationChannelId: 'dev.deadwax.deadwax.channel.audio',
           androidNotificationChannelName: 'Deadwax Playback',
+          androidNotificationIcon: 'drawable/ic_stat_deadwax',
           androidNotificationOngoing: true,
         ),
       );
@@ -178,6 +181,10 @@ final class MediaKitAudioEngineService implements AudioEngineController {
       return;
     }
     try {
+      // Disable video pipelines & cover-art framebuffers so libmpv never
+      // allocates software video decoders for embedded APIC artwork.
+      await platform.setProperty('vid', 'no');
+      await platform.setProperty('audio-display', 'no');
       // Disable network/disk stream cache (which breaks backward seeking on
       // Android where `/tmp` is non-writable) so libmpv seeks local audio
       // files directly via instant file descriptors.
@@ -486,12 +493,16 @@ final class MediaKitAudioEngineService implements AudioEngineController {
 
   @override
   void bindQueueTransportCallbacks({
+    Future<void> Function()? onPlay,
+    Future<void> Function()? onPause,
     Future<void> Function()? onSkipNext,
     Future<void> Function()? onSkipPrevious,
     bool hasNext = false,
     bool hasPrevious = false,
   }) {
     _audioHandler?.updateTransportCallbacks(
+      onPlay: onPlay ?? play,
+      onPause: onPause ?? pause,
       onSkipNext: onSkipNext,
       onSkipPrevious: onSkipPrevious,
       onSeek: seek,
@@ -1329,6 +1340,8 @@ final class _DeadwaxAudioHandler extends BaseAudioHandler with SeekHandler {
   String? _lastSyncedTrackId;
   bool? _lastSyncedHasNext;
   bool? _lastSyncedHasPrevious;
+  Future<void> Function()? _onPlay;
+  Future<void> Function()? _onPause;
   Future<void> Function()? _onSkipNext;
   Future<void> Function()? _onSkipPrevious;
   Future<void> Function(Duration position)? _onSeek;
@@ -1336,12 +1349,16 @@ final class _DeadwaxAudioHandler extends BaseAudioHandler with SeekHandler {
   bool _hasPrevious = false;
 
   void updateTransportCallbacks({
+    Future<void> Function()? onPlay,
+    Future<void> Function()? onPause,
     Future<void> Function()? onSkipNext,
     Future<void> Function()? onSkipPrevious,
     Future<void> Function(Duration position)? onSeek,
     required bool hasNext,
     required bool hasPrevious,
   }) {
+    _onPlay = onPlay;
+    _onPause = onPause;
     _onSkipNext = onSkipNext;
     _onSkipPrevious = onSkipPrevious;
     _onSeek = onSeek;
@@ -1442,10 +1459,22 @@ final class _DeadwaxAudioHandler extends BaseAudioHandler with SeekHandler {
   }
 
   @override
-  Future<void> play() => player.play();
+  Future<void> play() async {
+    if (_onPlay != null) {
+      await _onPlay!();
+    } else {
+      await player.play();
+    }
+  }
 
   @override
-  Future<void> pause() => player.pause();
+  Future<void> pause() async {
+    if (_onPause != null) {
+      await _onPause!();
+    } else {
+      await player.pause();
+    }
+  }
 
   @override
   Future<void> seek(Duration position) async {

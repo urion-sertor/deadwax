@@ -2,6 +2,8 @@
 
 #include <dwmapi.h>
 #include <flutter/standard_method_codec.h>
+#include <flutter_windows.h>
+#include <shlobj.h>
 
 #include <optional>
 
@@ -12,6 +14,10 @@ namespace {
 
 #ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
+#endif
+
+#ifndef DWMWA_BORDER_COLOR
+#define DWMWA_BORDER_COLOR 34
 #endif
 
 constexpr UINT kTrayCallbackMessage = WM_APP + 0x44;
@@ -28,6 +34,40 @@ constexpr int kHotkeyNext = 3002;
 constexpr int kHotkeyPrev = 3003;
 constexpr int kHotkeyStop = 3004;
 
+constexpr int kMinWindowWidthLogical = 440;
+constexpr int kMinWindowHeightLogical = 540;
+
+using GetSystemMetricsForDpiFn = int(WINAPI*)(int, UINT);
+
+UINT QueryWindowDpi(HWND hwnd) {
+  if (hwnd != nullptr) {
+    HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+    if (monitor != nullptr) {
+      const UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
+      if (dpi >= 96) {
+        return dpi;
+      }
+    }
+  }
+  return 96;
+}
+
+int QuerySystemMetricForWindow(HWND hwnd, int index) {
+  static GetSystemMetricsForDpiFn fn = []() -> GetSystemMetricsForDpiFn {
+    HMODULE user32 = GetModuleHandleW(L"user32.dll");
+    if (!user32) {
+      return nullptr;
+    }
+    return reinterpret_cast<GetSystemMetricsForDpiFn>(
+        GetProcAddress(user32, "GetSystemMetricsForDpi"));
+  }();
+
+  if (fn != nullptr) {
+    return fn(index, QueryWindowDpi(hwnd));
+  }
+  return GetSystemMetrics(index);
+}
+
 std::wstring Utf8ToWide(const std::string& utf8) {
   if (utf8.empty()) {
     return std::wstring();
@@ -41,6 +81,109 @@ std::wstring Utf8ToWide(const std::string& utf8) {
   MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()),
                       wide.data(), size_needed);
   return wide;
+}
+
+std::string WideToUtf8(const std::wstring& wide) {
+  if (wide.empty()) {
+    return std::string();
+  }
+  const int size_needed = WideCharToMultiByte(
+      CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), nullptr, 0,
+      nullptr, nullptr);
+  if (size_needed <= 0) {
+    return std::string();
+  }
+  std::string utf8(static_cast<size_t>(size_needed), '\0');
+  WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()),
+                      utf8.data(), size_needed, nullptr, nullptr);
+  return utf8;
+}
+
+std::wstring GetCurrentExecutablePath() {
+  wchar_t buffer[MAX_PATH] = {};
+  const DWORD len = GetModuleFileNameW(nullptr, buffer, MAX_PATH);
+  if (len == 0 || len >= MAX_PATH) {
+    return std::wstring();
+  }
+  return std::wstring(buffer, len);
+}
+
+std::wstring GetDirectoryOfPath(const std::wstring& path) {
+  const size_t pos = path.find_last_of(L"\\/");
+  if (pos == std::wstring::npos) {
+    return std::wstring();
+  }
+  return path.substr(0, pos);
+}
+
+std::wstring GetDeadwaxShortcutPath(REFKNOWNFOLDERID folder_id) {
+  PWSTR raw_dir = nullptr;
+  if (FAILED(SHGetKnownFolderPath(folder_id, 0, nullptr, &raw_dir)) ||
+      raw_dir == nullptr) {
+    return std::wstring();
+  }
+  std::wstring path(raw_dir);
+  CoTaskMemFree(raw_dir);
+  if (!path.empty() && path.back() != L'\\' && path.back() != L'/') {
+    path.push_back(L'\\');
+  }
+  path += L"Deadwax.lnk";
+  return path;
+}
+
+bool FileExistsW(const std::wstring& path) {
+  if (path.empty()) {
+    return false;
+  }
+  const DWORD attrs = GetFileAttributesW(path.c_str());
+  return attrs != INVALID_FILE_ATTRIBUTES &&
+         (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0;
+}
+
+bool CreateWindowsShortcut(const std::wstring& target_exe,
+                           const std::wstring& working_dir,
+                           const std::wstring& shortcut_path) {
+  if (target_exe.empty() || shortcut_path.empty()) {
+    return false;
+  }
+  IShellLinkW* shell_link = nullptr;
+  HRESULT hr = CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER,
+                                IID_IShellLinkW,
+                                reinterpret_cast<void**>(&shell_link));
+  if (FAILED(hr) || shell_link == nullptr) {
+    return false;
+  }
+  shell_link->SetPath(target_exe.c_str());
+  shell_link->SetWorkingDirectory(working_dir.c_str());
+  shell_link->SetIconLocation(target_exe.c_str(), 0);
+  shell_link->SetDescription(L"Deadwax — Local-First Music Player");
+
+  IPersistFile* persist_file = nullptr;
+  hr = shell_link->QueryInterface(IID_IPersistFile,
+                                  reinterpret_cast<void**>(&persist_file));
+  bool saved = false;
+  if (SUCCEEDED(hr) && persist_file != nullptr) {
+    saved = SUCCEEDED(persist_file->Save(shortcut_path.c_str(), TRUE));
+    persist_file->Release();
+  }
+  shell_link->Release();
+  return saved;
+}
+
+flutter::EncodableMap BuildDesktopIntegrationPayload() {
+  const std::wstring exe_path = GetCurrentExecutablePath();
+  const std::wstring install_dir = GetDirectoryOfPath(exe_path);
+  const std::wstring desktop_lnk = GetDeadwaxShortcutPath(FOLDERID_Desktop);
+  const std::wstring start_lnk = GetDeadwaxShortcutPath(FOLDERID_Programs);
+
+  flutter::EncodableMap payload;
+  payload[flutter::EncodableValue("installDir")] =
+      flutter::EncodableValue(WideToUtf8(install_dir));
+  payload[flutter::EncodableValue("hasDesktopShortcut")] =
+      flutter::EncodableValue(FileExistsW(desktop_lnk));
+  payload[flutter::EncodableValue("hasStartMenuShortcut")] =
+      flutter::EncodableValue(FileExistsW(start_lnk));
+  return payload;
 }
 
 const std::string* FindStringArg(const flutter::EncodableMap& args,
@@ -74,6 +217,10 @@ bool FlutterWindow::OnCreate() {
 
   taskbar_created_msg_ = RegisterWindowMessageW(L"TaskbarCreated");
 
+  // Apply borderless integrated titlebar frame attributes before sizing the
+  // embedded Flutter view so the first painted frame fills the full client rect.
+  ApplyFramelessFrameStyle();
+
   RECT frame = GetClientArea();
   flutter_controller_ = std::make_unique<flutter::FlutterViewController>(
       frame.right - frame.left, frame.bottom - frame.top, project_);
@@ -93,7 +240,10 @@ bool FlutterWindow::OnCreate() {
   EnsureTrayIcon(true);
   RegisterMediaHotkeys(GetHandle());
 
-  flutter_controller_->engine()->SetNextFrameCallback([&]() { this->Show(); });
+  flutter_controller_->engine()->SetNextFrameCallback([&]() {
+    this->Show();
+    this->EmitWindowState(true);
+  });
   flutter_controller_->ForceRedraw();
 
   return true;
@@ -111,6 +261,32 @@ void FlutterWindow::OnDestroy() {
   }
 
   Win32Window::OnDestroy();
+}
+
+void FlutterWindow::ApplyFramelessFrameStyle() {
+  HWND hwnd = GetHandle();
+  if (hwnd == nullptr) {
+    return;
+  }
+
+  // Keep WS_OVERLAPPEDWINDOW so Windows preserves native Aero Snap, resize
+  // edges, DWM drop shadow, and Windows 11 rounded corners while WM_NCCALCSIZE
+  // removes the native titlebar.
+  ApplyWindowDarkMode(true);
+
+  // Subtle Obsidiana hairline border (#202020) on Windows 11.
+  COLORREF border_color = RGB(0x20, 0x20, 0x20);
+  DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &border_color,
+                        sizeof(border_color));
+
+  // Extending the DWM frame 1px into the top preserves the native drop shadow
+  // and crisp top hairline without painting an OS titlebar.
+  const MARGINS margins = {0, 0, 1, 0};
+  DwmExtendFrameIntoClientArea(hwnd, &margins);
+
+  SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+               SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
+                   SWP_NOACTIVATE);
 }
 
 void FlutterWindow::SetupDesktopShellChannel() {
@@ -209,6 +385,127 @@ void FlutterWindow::HandleMethodCall(
     return;
   }
 
+  if (method == "startWindowDrag") {
+    HWND hwnd = GetHandle();
+    result->Success(flutter::EncodableValue(true));
+    if (hwnd != nullptr) {
+      POINT cursor{};
+      GetCursorPos(&cursor);
+      ReleaseCapture();
+      PostMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION,
+                   MAKELPARAM(cursor.x, cursor.y));
+    }
+    return;
+  }
+
+  if (method == "startWindowResize") {
+    HWND hwnd = GetHandle();
+    WPARAM hit = HTTOP;
+    if (const auto* edge = std::get_if<std::string>(call.arguments())) {
+      if (*edge == "topLeft") {
+        hit = HTTOPLEFT;
+      } else if (*edge == "topRight") {
+        hit = HTTOPRIGHT;
+      }
+    }
+    result->Success(flutter::EncodableValue(true));
+    if (hwnd != nullptr && !IsZoomed(hwnd)) {
+      POINT cursor{};
+      GetCursorPos(&cursor);
+      ReleaseCapture();
+      PostMessageW(hwnd, WM_NCLBUTTONDOWN, hit,
+                   MAKELPARAM(cursor.x, cursor.y));
+    }
+    return;
+  }
+
+  if (method == "minimizeWindow") {
+    HWND hwnd = GetHandle();
+    if (hwnd != nullptr) {
+      ShowWindow(hwnd, SW_MINIMIZE);
+    }
+    result->Success(flutter::EncodableValue(true));
+    return;
+  }
+
+  if (method == "toggleMaximizeWindow") {
+    HWND hwnd = GetHandle();
+    if (hwnd != nullptr) {
+      ShowWindow(hwnd, IsZoomed(hwnd) ? SW_RESTORE : SW_MAXIMIZE);
+      EmitWindowState(true);
+    }
+    result->Success(flutter::EncodableValue(true));
+    return;
+  }
+
+  if (method == "closeWindow") {
+    HWND hwnd = GetHandle();
+    result->Success(flutter::EncodableValue(true));
+    if (hwnd != nullptr) {
+      PostMessageW(hwnd, WM_CLOSE, 0, 0);
+    }
+    return;
+  }
+
+  if (method == "getWindowState") {
+    HWND hwnd = GetHandle();
+    const bool is_maximized = hwnd != nullptr && IsZoomed(hwnd) != FALSE;
+    const bool is_hidden = hwnd != nullptr && IsWindowVisible(hwnd) == FALSE;
+    flutter::EncodableMap payload;
+    payload[flutter::EncodableValue("isMaximized")] =
+        flutter::EncodableValue(is_maximized);
+    payload[flutter::EncodableValue("isHidden")] =
+        flutter::EncodableValue(is_hidden);
+    result->Success(flutter::EncodableValue(payload));
+    return;
+  }
+
+  if (method == "getDesktopIntegrationState") {
+    result->Success(flutter::EncodableValue(BuildDesktopIntegrationPayload()));
+    return;
+  }
+
+  if (method == "setDesktopShortcut") {
+    if (const auto* enable = std::get_if<bool>(call.arguments())) {
+      const std::wstring shortcut_path =
+          GetDeadwaxShortcutPath(FOLDERID_Desktop);
+      if (*enable) {
+        const std::wstring exe = GetCurrentExecutablePath();
+        CreateWindowsShortcut(exe, GetDirectoryOfPath(exe), shortcut_path);
+      } else if (!shortcut_path.empty()) {
+        DeleteFileW(shortcut_path.c_str());
+      }
+    }
+    result->Success(flutter::EncodableValue(BuildDesktopIntegrationPayload()));
+    return;
+  }
+
+  if (method == "setStartMenuShortcut") {
+    if (const auto* enable = std::get_if<bool>(call.arguments())) {
+      const std::wstring shortcut_path =
+          GetDeadwaxShortcutPath(FOLDERID_Programs);
+      if (*enable) {
+        const std::wstring exe = GetCurrentExecutablePath();
+        CreateWindowsShortcut(exe, GetDirectoryOfPath(exe), shortcut_path);
+      } else if (!shortcut_path.empty()) {
+        DeleteFileW(shortcut_path.c_str());
+      }
+    }
+    result->Success(flutter::EncodableValue(BuildDesktopIntegrationPayload()));
+    return;
+  }
+
+  if (method == "openInstallDirectory") {
+    const std::wstring install_dir =
+        GetDirectoryOfPath(GetCurrentExecutablePath());
+    if (!install_dir.empty()) {
+      ShellExecuteW(GetHandle(), L"open", install_dir.c_str(), nullptr, nullptr,
+                    SW_SHOWNORMAL);
+    }
+    result->Success(flutter::EncodableValue(true));
+    return;
+  }
+
   if (method == "quitApplication") {
     allow_real_close_ = true;
     RemoveTrayIcon();
@@ -220,6 +517,33 @@ void FlutterWindow::HandleMethodCall(
   }
 
   result->NotImplemented();
+}
+
+void FlutterWindow::EmitWindowState(bool force) {
+  HWND hwnd = GetHandle();
+  if (!desktop_channel_ || hwnd == nullptr) {
+    return;
+  }
+  const bool is_maximized = IsZoomed(hwnd) != FALSE;
+  const bool is_hidden =
+      IsWindowVisible(hwnd) == FALSE || IsIconic(hwnd) != FALSE;
+  if (!force && has_emitted_window_state_ &&
+      is_maximized == last_emitted_maximized_ &&
+      is_hidden == last_emitted_hidden_) {
+    return;
+  }
+  has_emitted_window_state_ = true;
+  last_emitted_maximized_ = is_maximized;
+  last_emitted_hidden_ = is_hidden;
+
+  flutter::EncodableMap payload;
+  payload[flutter::EncodableValue("isMaximized")] =
+      flutter::EncodableValue(is_maximized);
+  payload[flutter::EncodableValue("isHidden")] =
+      flutter::EncodableValue(is_hidden);
+  desktop_channel_->InvokeMethod(
+      "onWindowStateChanged",
+      std::make_unique<flutter::EncodableValue>(payload));
 }
 
 void FlutterWindow::EnsureTrayIcon(bool force_modify) {
@@ -265,6 +589,7 @@ void FlutterWindow::HideToTray() {
   HWND hwnd = GetHandle();
   if (hwnd != nullptr) {
     ShowWindow(hwnd, SW_HIDE);
+    EmitWindowState(true);
   }
 }
 
@@ -280,6 +605,7 @@ void FlutterWindow::RestoreFromTray() {
     ShowWindow(hwnd, SW_RESTORE);
   }
   SetForegroundWindow(hwnd);
+  EmitWindowState(true);
 }
 
 void FlutterWindow::ShowTrayContextMenu(HWND hwnd) {
@@ -392,6 +718,42 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     return 0;
   }
 
+  if (message == WM_NCCALCSIZE && wparam == TRUE) {
+    if (IsIconic(hwnd)) {
+      return Win32Window::MessageHandler(hwnd, message, wparam, lparam);
+    }
+    auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam);
+    const int frame_x = QuerySystemMetricForWindow(hwnd, SM_CXSIZEFRAME);
+    const int frame_y = QuerySystemMetricForWindow(hwnd, SM_CYSIZEFRAME);
+    const int padding = QuerySystemMetricForWindow(hwnd, SM_CXPADDEDBORDER);
+
+    params->rgrc[0].left += frame_x + padding;
+    params->rgrc[0].right -= frame_x + padding;
+    params->rgrc[0].bottom -= frame_y + padding;
+    if (IsZoomed(hwnd)) {
+      params->rgrc[0].top += frame_y + padding;
+    }
+    return 0;
+  }
+
+  // Never collapse Flutter's child viewport to 0x0 when Windows minimizes
+  // the window to the taskbar (which would trigger degenerate RenderFlex
+  // overflow errors on every visible row); pause animation tickers instead.
+  if (message == WM_SIZE && wparam == SIZE_MINIMIZED) {
+    EmitWindowState(false);
+    return 0;
+  }
+
+  if (message == WM_GETMINMAXINFO) {
+    auto* mmi = reinterpret_cast<MINMAXINFO*>(lparam);
+    const double scale = QueryWindowDpi(hwnd) / 96.0;
+    mmi->ptMinTrackSize.x =
+        static_cast<LONG>(kMinWindowWidthLogical * scale);
+    mmi->ptMinTrackSize.y =
+        static_cast<LONG>(kMinWindowHeightLogical * scale);
+    return 0;
+  }
+
   if (message == WM_CLOSE && !allow_real_close_) {
     if (close_to_tray_) {
       EnsureTrayIcon();
@@ -469,8 +831,13 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   switch (message) {
+    case WM_SIZE:
+      EmitWindowState(false);
+      break;
     case WM_FONTCHANGE:
-      flutter_controller_->engine()->ReloadSystemFonts();
+      if (flutter_controller_) {
+        flutter_controller_->engine()->ReloadSystemFonts();
+      }
       break;
   }
 

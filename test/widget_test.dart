@@ -67,6 +67,8 @@ final class _FakeAudioController implements AudioEngineController {
 
   @override
   void bindQueueTransportCallbacks({
+    Future<void> Function()? onPlay,
+    Future<void> Function()? onPause,
     Future<void> Function()? onSkipNext,
     Future<void> Function()? onSkipPrevious,
     bool hasNext = false,
@@ -325,6 +327,11 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('DEADWAX'), findsOneWidget);
+      expect(find.byKey(const Key('deadwax-header-logo')), findsOneWidget);
+      expect(find.byKey(const Key('window-minimize-button')), findsOneWidget);
+      expect(find.byKey(const Key('window-maximize-button')), findsOneWidget);
+      expect(find.byKey(const Key('window-close-button')), findsOneWidget);
+      expect(find.byKey(const Key('tray-ready-button')), findsNothing);
       expect(find.text('DW-001'), findsWidgets);
       expect(find.text('Unreleased, MISC.'), findsOneWidget);
 
@@ -379,6 +386,15 @@ void main() {
       await tester.tap(find.byKey(const Key('shelf-preset-archive')));
       await tester.pumpAndSettle();
       expect(find.text('ARCHIVO'), findsWidgets);
+
+      // Simulate Windows taskbar minimize (0x0 viewport) and minimum desktop
+      // resize (440x540): must NEVER throw RenderFlex overflow exceptions.
+      tester.view.physicalSize = Size.zero;
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+
+      tester.view.physicalSize = const Size(440, 540);
+      await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     },
   );

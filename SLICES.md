@@ -13,7 +13,7 @@
 | **S-03** | Cola Editable, *Gapless*, Persistencia y *Deadwax Core* UI | `Completado` | Colección personalizable, reproductor *gapless*, *Up Next*, `.lrc`, *Liner Notes* y *System Tray* Win32 |
 | **S-04** | *Theme Engine* + Skins `nostalgia, ULTRA` y `Unreleased, MISC.` | `Completado` | Los 2 primeros skins artesanales probados con biblioteca local real en Windows y Android |
 | **S-05** | Skin `Endless`, Capítulos `.cue`, Overrides y Discord RPC | `Completado` | Tercer skin (`Endless`), pistas virtuales `.cue`/timestamps, overrides manuales, featurings limpios y portadas Discord persistentes |
-| **S-06** | Pulido Dual (Windows + Android), Branding y Packaging | `Pendiente` | Logo propio (Win/Android), barra de título integrada en Windows, pruebas Android real (lockscreen/BT), RAM/CPU y `README.md` |
+| **S-06** | Pulido Dual (Windows + Android), Branding y Packaging | `Completado` | Logo oficial *Run-Out Groove* (Win/Android/Discord), cabecera integrada sin bordes Win32, optimización RAM/CPU, keystore Android, CI y `README.md` / `README.es.md` |
 
 ---
 
@@ -88,27 +88,25 @@ flowchart LR
 - **Gate:** Tests TDD del parser `.cue`/capítulos, parser de *featurings*, constructor de payloads y resolución de portadas Discord; verificación real en Windows (incluyendo cliente Discord con portada visible y cierre/reapertura sin fallos) y Android.
 
 ### S-06 — Pulido Dual, Branding, Rendimiento y Packaging de Caso de Estudio
-- **Valor entregable:** App estable para uso diario en escritorio y móvil con identidad de marca propia (logo + ventana integrada en Windows) y documentación técnica lista como caso de estudio.
+- **Valor entregable:** App estable para uso diario en escritorio y móvil con identidad de marca propia (*Run-Out Groove*), ventana integrada en Windows, firma release Android, instalador de escritorio y documentación bilingüe lista como caso de estudio (`v1.0.0`).
 - **Alcance:**
-  - **Logo e iconos oficiales de Deadwax:** diseño y generación del icono de app para Windows (`.ico` en `windows/runner/resources/app_icon.ico`, barra de tareas y System Tray) e iconos adaptativos para Android (`mipmap-*` / foreground + background).
-  - **Barra de título integrada sin bordes en Windows Desktop:** sustituir la cabecera nativa de Windows por una cabecera integrada en la propia UI de Deadwax con zona de arrastre de ventana, doble clic para maximizar/restaurar y controles propios de minimizar, maximizar/restaurar y cerrar (respetando la preferencia de minimizar a bandeja).
-  - Revisión de consumo de RAM/CPU en Windows en reposo y reproduciendo; prueba en Android real con auriculares Bluetooth.
-  - Ajuste fino visual (espaciados, estados vacíos/error, animaciones respetando fluidez).
-  - Validación de GitHub Actions CI y `README.md` técnico con diagrama de arquitectura (sin ningún asset con copyright).
-- **Gate:** `flutter analyze`, `flutter test`, build Release Windows y APK Release Android en verde; `git status` y auditoría de historial confirmando cero archivos de audio o portadas privadas.
+  - **Branding oficial (*Run-Out Groove*):** icono multi-resolución Windows (`app_icon.ico` en ejecutable, barra de tareas y *System Tray*), iconos adaptativos + `<monochrome>` Android, icono monocromo de notificación (`ic_stat_deadwax.xml` blindado con `keep.xml`), *splash* oscuro `#080808` y PNG `1024×1024` para Discord (`deadwax_vinyl`).
+  - **Barra de título integrada sin bordes en Windows Desktop:** Win32 nativo (`WM_NCCALCSIZE`, *Aero Snap*, doble clic maximizar/restaurar, controles `10×10` ópticamente equilibrados, gestión `SIZE_MINIMIZED`) y gestión en *Ajustes* de accesos directos (Escritorio / Menú Inicio) y ubicación de instalación.
+  - **Optimización y QA real:** `TickerMode` en bandeja, `libmpv` solo-audio (`vid=no`, `audio-display=no`), decodificación responsiva de portadas, medición real RAM/CPU en Release Windows y prueba en Android 16 físico (lockscreen/Bluetooth).
+  - **Packaging, CI y caso de estudio:** instalador Windows Inno Setup (`windows/installer/deadwax.iss`), firma release Android (`key.properties` con *fallback* en CI), workflow automático de **GitHub Releases** (`release.yml`), higiene reforzada en `ci.yml` y documentación bilingüe (`README.md` + `README.es.md`).
+- **Gate:** `dart analyze --fatal-infos --fatal-warnings`, `flutter test` (`141/141`), build Release Windows, APK Release firmado verificado en Android real y auditoría de historial Git limpia.
 
 ---
 
-## 4. Backlog V2 (Post-V1 · Decisiones registradas)
+## 4. Hoja de Ruta V2 (Post-`v1.0.0` · Estructura de Slices)
 
-Elementos acordados para entregas futuras tras cerrar V1 (`S-06`), entregables de forma incremental mediante funcionalidades intermedias según prioridad:
-- **Letras sincronizadas abiertas + Créditos y anotaciones por canción:** integración opt-in de **LRCLIB** (letras `.lrc` abiertas) y **API de Genius** (y/o notas locales por pista) para mostrar créditos y anotaciones independientes por canción, diferenciándolas de las notas globales del álbum (*Liner Notes*).
-- **Lista de canciones favoritas (*Me gusta*):** colección rápida estilo Spotify para marcar/desmarcar pistas favoritas y reproducirlas directamente en Windows y Android.
-- **Página del artista:** vista dedicada por artista estilo Spotify que agrupa sus álbumes, mixtapes y pistas presentes en la biblioteca local.
-- **Historial de reproducciones + exportación CSV:** bloque de reproducciones recientes a corto plazo (para volver rápidamente a canciones escuchadas) junto a un registro histórico persistente en segundo plano exportable a `.csv` (al estilo *Exportify*).
-- **Buzón de solicitudes directo a correo:** formulario integrado tanto en escritorio como en móvil para enviar peticiones de nuevos álbumes, *skins* o funcionalidades directamente al correo del autor.
-- **Exploración de versión Web (PWA *local-first*):** investigar una versión web apoyada en carga local del navegador (*File System Access API*) que conserve el principio 100 % libre de alojamiento de audio con copyright.
-- **Nuevos *skins* artesanales para futuros mixtapes locales:** catálogo extensible empezando por **`Owl Pharaoh`** (*Travis Scott*, 2013) y otros proyectos no publicados en plataformas de streaming.
-- **Almacenamiento Android vía SAF puro (`content://` tree URI):** alternativa opcional a `MANAGE_EXTERNAL_STORAGE` si Deadwax se distribuye en Google Play Store.
-- **Mini-reproductor flotante compacto** en Windows.
-- **Audio avanzado:** ecualizador paramétrico, ReplayGain DSP y soporte opcional de vídeo.
+Tras cerrar `v1.0.0` (y desplegar la web personal del autor `myweb`), la evolución continúa con entregas pequeñas (`1 slice = 1 release menor`):
+
+| Slice | Versión | Foco | Alcance resumido |
+| :--- | :--- | :--- | :--- |
+| **S-07** | `v1.1.0` | **Identidad, Actualizaciones y Uso Diario** | Botón **Info** junto a `ES/EN` (*Changelog*, comprobador de actualizaciones vía GitHub Releases con descarga *in-place*, enlaces a `myweb`, LinkedIn y GitHub, y buzón de solicitudes por correo) + **Favoritos (*Me gusta*)** + **Historial reciente y exportación CSV** |
+| **S-08** | `v1.2.0` | **Catálogo Profundo y Letras Abiertas** | **Página de Artista** (álbumes, mixtapes y pistas locales) + **letras sincronizadas abiertas (LRCLIB)** + créditos y anotaciones por canción (API Genius opt-in y/o notas locales por pista) |
+| **S-09** | `v1.3.0` | **Tienda Compacta de Skins + Nueva Oleada** | Rediseño de `Skins` a **catálogo compacto expandible (*Skin Store*)** con instalación/activación bajo demanda + primera tanda de 2–3 *skins* artesanales nuevos |
+| **S-10** | `v2.0.0` | **Power-User y Plataforma** | **Mini-reproductor flotante** en Windows, **EQ / ReplayGain DSP** y evaluación de **Android SAF puro** (Play Store) o **PWA web *local-first*** (*File System Access API*) |
+
+- **Candidatos de nuevos *skins* artesanales (por confirmar):** `Owl Pharaoh` (*Travis Scott*), `Yandhi`, `Cruel Winter` y `Good Ass Job` (*Kanye West*), `The Noise` (*The Weeknd*), `The Lonny Breaux Collection` (*Frank Ocean*), `LOVE'S` (*C. Tangana / Agorazein*), además de futuros discos en español y de *Drake*.

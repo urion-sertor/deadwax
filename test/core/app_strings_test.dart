@@ -9,7 +9,6 @@ void main() {
 
       final List<String> enValues = <String>[
         en.appTitle,
-        en.sliceBadge,
         en.audioSectionTitle,
         en.discordSectionTitle,
         en.pickAudioFile,
@@ -48,7 +47,6 @@ void main() {
 
       final List<String> esValues = <String>[
         es.appTitle,
-        es.sliceBadge,
         es.audioSectionTitle,
         es.discordSectionTitle,
         es.pickAudioFile,

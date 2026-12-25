@@ -6,17 +6,17 @@ on:
     paths:
       - 'pubspec.yaml'
       - 'pubspec.lock'
+      - 'assets/**'
       - 'android/**'
       - 'windows/**'
       - 'lib/services/**'
       - '.github/workflows/build.yml'
-    tags:
-      - 'v*'
   pull_request:
     branches: [main]
     paths:
       - 'pubspec.yaml'
       - 'pubspec.lock'
+      - 'assets/**'
       - 'android/**'
       - 'windows/**'
       - 'lib/services/**'

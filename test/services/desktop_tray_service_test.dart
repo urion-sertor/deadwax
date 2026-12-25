@@ -4,6 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 final class _RecordingShellTransport implements DesktopShellTransport {
   void Function(String command)? handler;
+  void Function(Map<Object?, Object?> state)? windowStateHandler;
+  Map<Object?, Object?>? nextWindowStateReply;
+  Map<Object?, Object?>? nextIntegrationReply;
   final List<({String method, Object? args})> calls =
       <({String method, Object? args})>[];
 
@@ -13,8 +16,24 @@ final class _RecordingShellTransport implements DesktopShellTransport {
   }
 
   @override
-  Future<void> invoke(String method, [Object? arguments]) async {
+  void setWindowStateHandler(
+    void Function(Map<Object?, Object?> state)? nextHandler,
+  ) {
+    windowStateHandler = nextHandler;
+  }
+
+  @override
+  Future<Object?> invoke(String method, [Object? arguments]) async {
     calls.add((method: method, args: arguments));
+    if (method == 'getWindowState') {
+      return nextWindowStateReply;
+    }
+    if (method == 'getDesktopIntegrationState' ||
+        method == 'setDesktopShortcut' ||
+        method == 'setStartMenuShortcut') {
+      return nextIntegrationReply;
+    }
+    return null;
   }
 }
 
@@ -89,6 +108,103 @@ void main() {
           DesktopShellCommand.togglePlayPause,
           DesktopShellCommand.nextTrack,
           DesktopShellCommand.requestQuit,
+        ]),
+      );
+    });
+
+    test('forwards frameless window controls and syncs maximized/hidden window state', () async {
+      final _RecordingShellTransport transport = _RecordingShellTransport();
+      transport.nextWindowStateReply = <Object?, Object?>{
+        'isMaximized': true,
+        'isHidden': false,
+      };
+      final DesktopTrayService tray = DesktopTrayService(
+        transport: transport,
+        isSupportedPlatform: true,
+      );
+      addTearDown(tray.dispose);
+
+      final List<DesktopWindowState> states = <DesktopWindowState>[];
+      final sub = tray.windowStateStream.listen(states.add);
+      addTearDown(sub.cancel);
+
+      final DesktopWindowState queried = await tray.queryWindowState();
+      expect(queried.isMaximized, isTrue);
+      expect(queried.isHidden, isFalse);
+
+      await tray.startWindowDrag();
+      await tray.startWindowResize('top');
+      await tray.minimizeWindow();
+      await tray.toggleMaximizeWindow();
+      await tray.closeWindow();
+
+      expect(
+        transport.calls.map((c) => c.method).toList(),
+        equals(<String>[
+          'getWindowState',
+          'startWindowDrag',
+          'startWindowResize',
+          'minimizeWindow',
+          'toggleMaximizeWindow',
+          'closeWindow',
+        ]),
+      );
+      expect(transport.calls[2].args, equals('top'));
+
+      transport.windowStateHandler?.call(<Object?, Object?>{
+        'isMaximized': false,
+        'isHidden': true,
+      });
+      await Future<void>.delayed(Duration.zero);
+
+      expect(tray.currentWindowState.isMaximized, isFalse);
+      expect(tray.currentWindowState.isHidden, isTrue);
+      expect(states.length, equals(2));
+    });
+
+    test('manages Windows Desktop & Start Menu shortcuts and install directory queries', () async {
+      final _RecordingShellTransport transport = _RecordingShellTransport();
+      transport.nextIntegrationReply = <Object?, Object?>{
+        'installDir': r'C:\Users\demo\AppData\Local\Programs\Deadwax',
+        'hasDesktopShortcut': true,
+        'hasStartMenuShortcut': false,
+      };
+      final DesktopTrayService tray = DesktopTrayService(
+        transport: transport,
+        isSupportedPlatform: true,
+      );
+      addTearDown(tray.dispose);
+
+      final DesktopIntegrationState initial =
+          await tray.queryDesktopIntegration();
+      expect(
+        initial.installDir,
+        equals(r'C:\Users\demo\AppData\Local\Programs\Deadwax'),
+      );
+      expect(initial.hasDesktopShortcut, isTrue);
+      expect(initial.hasStartMenuShortcut, isFalse);
+
+      transport.nextIntegrationReply = <Object?, Object?>{
+        'installDir': r'C:\Users\demo\AppData\Local\Programs\Deadwax',
+        'hasDesktopShortcut': false,
+        'hasStartMenuShortcut': true,
+      };
+      final DesktopIntegrationState updatedDesktop =
+          await tray.setDesktopShortcut(enabled: false);
+      expect(updatedDesktop.hasDesktopShortcut, isFalse);
+
+      final DesktopIntegrationState updatedStart =
+          await tray.setStartMenuShortcut(enabled: true);
+      expect(updatedStart.hasStartMenuShortcut, isTrue);
+
+      await tray.openInstallDirectory();
+      expect(
+        transport.calls.map((c) => c.method).toList(),
+        equals(<String>[
+          'getDesktopIntegrationState',
+          'setDesktopShortcut',
+          'setStartMenuShortcut',
+          'openInstallDirectory',
         ]),
       );
     });

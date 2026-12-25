@@ -1,0 +1,174 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.0.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    name: Build Windows Installer & Portable ZIP
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Resolve version
+        id: version
+        shell: pwsh
+        run: |
+          $rawTag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
+          $ver = $rawTag.TrimStart('v')
+          echo "tag=$rawTag" >> $env:GITHUB_OUTPUT
+          echo "version=$ver" >> $env:GITHUB_OUTPUT
+
+      - name: Set up Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build Windows release executable
+        run: flutter build windows --release --build-name=${{ steps.version.outputs.version }}
+
+      - name: Build Inno Setup installer
+        shell: pwsh
+        run: |
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+          if (-not $iscc) {
+            $candidates = @(
+              "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+              "C:\Program Files\Inno Setup 6\ISCC.exe"
+            )
+            $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          }
+          & $iscc "/DMyAppVersion=${{ steps.version.outputs.version }}" "windows\installer\deadwax.iss"
+
+      - name: Package portable Windows ZIP
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "build\release-artifacts" | Out-Null
+          Copy-Item "build\windows\installer\Deadwax-Setup-v${{ steps.version.outputs.version }}-windows-x64.exe" "build\release-artifacts\"
+          Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath "build\release-artifacts\Deadwax-v${{ steps.version.outputs.version }}-windows-x64-portable.zip" -Force
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: build/release-artifacts/*
+
+  release-android:
+    name: Build Signed Android APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Resolve version
+        id: version
+        shell: bash
+        run: |
+          RAW_TAG="${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
+          echo "tag=${RAW_TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${RAW_TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Set up Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Restore Android release keystore from repository secrets (if configured)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        shell: bash
+        run: |
+          if [ -n "${KEYSTORE_B64}" ] && [ -n "${STORE_PASS}" ] && [ -n "${KEY_PASS}" ] && [ -n "${KEY_ALIAS}" ]; then
+            echo "${KEYSTORE_B64}" | base64 --decode > android/deadwax-release.jks
+            printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=deadwax-release.jks\n' \
+              "${STORE_PASS}" "${KEY_PASS}" "${KEY_ALIAS}" > android/key.properties
+            echo "Configured release signing from GitHub secrets."
+          else
+            echo "No Android release signing secrets set; Gradle will fall back to debug signing."
+          fi
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build Android release APK
+        run: flutter build apk --release --build-name=${{ steps.version.outputs.version }}
+
+      - name: Stage Android APK artifact
+        shell: bash
+        run: |
+          mkdir -p build/release-artifacts
+          cp build/app/outputs/flutter-apk/app-release.apk "build/release-artifacts/Deadwax-v${{ steps.version.outputs.version }}-android.apk"
+
+      - name: Upload Android artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-release
+          path: build/release-artifacts/*
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [release-windows, release-android]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-release
+          path: dist
+
+      - name: Download Android artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: android-release
+          path: dist
+
+      - name: Publish Release with binaries
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          RAW_TAG="${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
+          if gh release view "${RAW_TAG}" >/dev/null 2>&1; then
+            gh release upload "${RAW_TAG}" dist/* --clobber
+          else
+            gh release create "${RAW_TAG}" dist/* \
+              --title "Deadwax ${RAW_TAG}" \
+              --generate-notes \
+              --latest
+          fi

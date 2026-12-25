@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:path/path.dart' as p;
@@ -14,6 +15,24 @@ import 'ui/widgets/smooth_scroll_area.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
+
+  // Keep decoded cover art cache bounded for lean steady-state RAM on both
+  // Windows Desktop and Android while preserving instant shelf scrolling.
+  PaintingBinding.instance.imageCache
+    ..maximumSize = 240
+    ..maximumSizeBytes = Platform.isAndroid ? (48 << 20) : (64 << 20);
+
+  if (Platform.isAndroid) {
+    SystemChrome.setSystemUIOverlayStyle(
+      const SystemUiOverlayStyle(
+        statusBarColor: Color(0xFF080808),
+        statusBarIconBrightness: Brightness.light,
+        statusBarBrightness: Brightness.dark,
+        systemNavigationBarColor: Color(0xFF080808),
+        systemNavigationBarIconBrightness: Brightness.light,
+      ),
+    );
+  }
 
   final AndroidStorageService androidStorage = AndroidStorageService();
   final String? androidFilesDir = await androidStorage

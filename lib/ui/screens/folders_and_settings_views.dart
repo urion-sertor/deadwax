@@ -322,6 +322,10 @@ class SettingsView extends StatefulWidget {
     required this.onSaveDiscordCover,
     required this.onDiscordManualSync,
     required this.onDiscordClear,
+    this.desktopIntegration = const DesktopIntegrationState(),
+    this.onToggleDesktopShortcut,
+    this.onToggleStartMenuShortcut,
+    this.onOpenInstallDirectory,
     this.discordCoverService,
     super.key,
   });
@@ -344,6 +348,10 @@ class SettingsView extends StatefulWidget {
   final ValueChanged<Album> onOpenAlbum;
   final ValueChanged<bool> onChangeCloseToTray;
   final VoidCallback onHideToTrayNow;
+  final DesktopIntegrationState desktopIntegration;
+  final ValueChanged<bool>? onToggleDesktopShortcut;
+  final ValueChanged<bool>? onToggleStartMenuShortcut;
+  final VoidCallback? onOpenInstallDirectory;
   final ValueChanged<bool> onToggleDiscordEnabled;
   final ValueChanged<String> onApplyDiscordAppId;
   final Future<bool> Function(String albumId, String? rawValue)
@@ -858,6 +866,125 @@ class _SettingsViewState extends State<SettingsView> {
                   style: tokens.mono(size: 11, color: tokens.inkPrimary),
                 ),
               ),
+              const SizedBox(height: 18),
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          strings.desktopShortcutLabel,
+                          style: tokens.ui(size: 14, weight: FontWeight.w500),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          strings.desktopShortcutSubtitle,
+                          style: tokens.ui(
+                            size: 12,
+                            color: tokens.inkSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Switch(
+                    key: const Key('desktop-shortcut-switch'),
+                    mouseCursor: SystemMouseCursors.click,
+                    value: widget.desktopIntegration.hasDesktopShortcut,
+                    activeThumbColor: tokens.accentInverse,
+                    activeTrackColor: tokens.accentPrimary,
+                    inactiveThumbColor: tokens.inkSecondary,
+                    inactiveTrackColor: tokens.bgElevated,
+                    onChanged: widget.onToggleDesktopShortcut,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          strings.startMenuShortcutLabel,
+                          style: tokens.ui(size: 14, weight: FontWeight.w500),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          strings.startMenuShortcutSubtitle,
+                          style: tokens.ui(
+                            size: 12,
+                            color: tokens.inkSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Switch(
+                    key: const Key('start-menu-shortcut-switch'),
+                    mouseCursor: SystemMouseCursors.click,
+                    value: widget.desktopIntegration.hasStartMenuShortcut,
+                    activeThumbColor: tokens.accentInverse,
+                    activeTrackColor: tokens.accentPrimary,
+                    inactiveThumbColor: tokens.inkSecondary,
+                    inactiveTrackColor: tokens.bgElevated,
+                    onChanged: widget.onToggleStartMenuShortcut,
+                  ),
+                ],
+              ),
+              if (widget.desktopIntegration.installDir.isNotEmpty) ...<Widget>[
+                const SizedBox(height: 16),
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            strings.installLocationLabel,
+                            style: tokens.mono(
+                              size: 10,
+                              color: tokens.inkMuted,
+                              letterSpacing: 0.9,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            widget.desktopIntegration.installDir,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: tokens.mono(
+                              size: 11.5,
+                              color: tokens.inkSecondary,
+                              letterSpacing: 0.2,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    OutlinedButton.icon(
+                      key: const Key('open-install-dir-button'),
+                      onPressed: widget.onOpenInstallDirectory,
+                      style: OutlinedButton.styleFrom(
+                        enabledMouseCursor: SystemMouseCursors.click,
+                        foregroundColor: tokens.inkPrimary,
+                        side: BorderSide(color: tokens.borderHairline),
+                        shape: const RoundedRectangleBorder(
+                          borderRadius: BorderRadius.all(Radius.circular(2)),
+                        ),
+                      ),
+                      icon: const Icon(Icons.folder_open_outlined, size: 15),
+                      label: Text(
+                        strings.openInstallFolderAction,
+                        style: tokens.mono(size: 10.5, color: tokens.inkPrimary),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
               const SizedBox(height: 14),
               Text(
                 strings.shortcutsSummary,

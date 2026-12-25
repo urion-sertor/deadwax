@@ -76,6 +76,8 @@ void main() {
         '*.zip',
         '.env',
         'discord_covers.json',
+        '*.jks',
+        '**/android/key.properties',
       ];
 
       for (final String entry in requiredEntries) {

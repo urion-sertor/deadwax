@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Deadwax Run-Out Groove centered inside 66dp adaptive safe zone (scale 0.62 -> 23..85) -->
+    <group
+        android:translateX="23"
+        android:translateY="23"
+        android:scaleX="0.62"
+        android:scaleY="0.62">
+        <path
+            android:pathData="M 82.45,36.89 A 35,35 0 1,1 63.11,17.55"
+            android:strokeColor="#F8F8F8"
+            android:strokeWidth="11"
+            android:strokeLineCap="butt" />
+        <path
+            android:pathData="M 73.14,54.08 A 23.5,23.5 0 0,1 43.92,72.70"
+            android:strokeColor="#70F8F8F8"
+            android:strokeWidth="2.1"
+            android:strokeLineCap="butt" />
+        <path
+            android:pathData="M 64.5,35.5 L 78.6,21.4"
+            android:strokeColor="#F8F8F8"
+            android:strokeWidth="5.5"
+            android:strokeLineCap="butt" />
+        <path
+            android:pathData="M 50,38.5 A 11.5,11.5 0 1,1 50,61.5 A 11.5,11.5 0 1,1 50,38.5 Z"
+            android:strokeColor="#F8F8F8"
+            android:strokeWidth="6.5" />
+    </group>
+</vector>

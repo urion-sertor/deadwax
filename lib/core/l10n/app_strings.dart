@@ -45,8 +45,6 @@ final class AppStrings {
 
   // Brand & chrome
   String get appTitle => 'DEADWAX';
-  String get sliceBadge => 'S-05 // ENDLESS & RPC';
-  String get trayReadyBadge => _isEs ? 'BANDEJA ACTIVA' : 'TRAY READY';
   String get gaplessBadge => 'GAPLESS';
   String get coreSkinBadge => 'CORE';
   String get customSkinBadge => 'SKIN';
@@ -286,6 +284,20 @@ final class AppStrings {
       : 'Stops playback and exits Deadwax completely when closing the window.';
   String get hideToTrayNow =>
       _isEs ? 'MINIMIZAR A BANDEJA AHORA' : 'MINIMIZE TO TRAY NOW';
+  String get desktopShortcutLabel =>
+      _isEs ? 'Acceso directo en el Escritorio' : 'Desktop shortcut';
+  String get desktopShortcutSubtitle => _isEs
+      ? 'Crea o elimina Deadwax.lnk en tu Escritorio de Windows.'
+      : 'Creates or removes Deadwax.lnk on your Windows Desktop.';
+  String get startMenuShortcutLabel =>
+      _isEs ? 'Acceso directo en el Menú Inicio' : 'Start Menu shortcut';
+  String get startMenuShortcutSubtitle => _isEs
+      ? 'Permite abrir Deadwax desde Inicio y anclarlo a la barra de tareas.'
+      : 'Makes Deadwax searchable in Start and ready to pin to the Taskbar.';
+  String get installLocationLabel =>
+      _isEs ? 'UBICACIÓN DE INSTALACIÓN' : 'INSTALLATION LOCATION';
+  String get openInstallFolderAction =>
+      _isEs ? 'ABRIR CARPETA' : 'OPEN FOLDER';
   String get shortcutsSummary => _isEs
       ? 'Atajos: Espacio (Play/Pausa) · ←/→ (Buscar ±5s) · Ctrl+←/→ (Anterior/Siguiente) · ↑/↓ (Volumen) · M (Silencio)'
       : 'Shortcuts: Space (Play/Pause) · ←/→ (Seek ±5s) · Ctrl+←/→ (Prev/Next) · ↑/↓ (Volume) · M (Mute)';

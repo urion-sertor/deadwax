@@ -28,7 +28,7 @@ jobs:
           set -euo pipefail
           FORBIDDEN=$(git ls-files \
             | grep -vE '(^|/)\.env\.example$' \
-            | grep -iE '(^|/)(discord_covers\.json$|local_config\.json$|\.env($|\.))|\.(mp3|flac|wav|m4a|aac|ogg|opus|alac|aiff|aif|wma|ape|wv|lrc|rtf|zip|rar|7z)$' \
+            | grep -iE '(^|/)(discord_covers\.json$|local_config\.json$|key\.properties$|\.env($|\.))|\.(mp3|flac|wav|m4a|aac|ogg|opus|alac|aiff|aif|wma|ape|wv|lrc|cue|rtf|zip|rar|7z|jks|keystore)$' \
             || true)
           if [ -n "$FORBIDDEN" ]; then
             echo "::error::Forbidden media or local secret files tracked in Git:"

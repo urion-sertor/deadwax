@@ -15,11 +15,78 @@ enum DesktopShellCommand {
   requestQuit,
 }
 
+/// Window presentation state reported by the native Windows host window.
+final class DesktopWindowState {
+  const DesktopWindowState({
+    this.isMaximized = false,
+    this.isHidden = false,
+  });
+
+  final bool isMaximized;
+  final bool isHidden;
+
+  DesktopWindowState copyWith({
+    bool? isMaximized,
+    bool? isHidden,
+  }) {
+    return DesktopWindowState(
+      isMaximized: isMaximized ?? this.isMaximized,
+      isHidden: isHidden ?? this.isHidden,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is DesktopWindowState &&
+        other.isMaximized == isMaximized &&
+        other.isHidden == isHidden;
+  }
+
+  @override
+  int get hashCode => Object.hash(isMaximized, isHidden);
+}
+
+/// Live Windows desktop integration snapshot (install directory + shortcuts).
+final class DesktopIntegrationState {
+  const DesktopIntegrationState({
+    this.installDir = '',
+    this.hasDesktopShortcut = false,
+    this.hasStartMenuShortcut = false,
+  });
+
+  factory DesktopIntegrationState.fromRawMap(Map<Object?, Object?> raw) {
+    return DesktopIntegrationState(
+      installDir: raw['installDir'] is String
+          ? (raw['installDir']! as String).trim()
+          : '',
+      hasDesktopShortcut: raw['hasDesktopShortcut'] == true,
+      hasStartMenuShortcut: raw['hasStartMenuShortcut'] == true,
+    );
+  }
+
+  final String installDir;
+  final bool hasDesktopShortcut;
+  final bool hasStartMenuShortcut;
+
+  @override
+  bool operator ==(Object other) {
+    return other is DesktopIntegrationState &&
+        other.installDir == installDir &&
+        other.hasDesktopShortcut == hasDesktopShortcut &&
+        other.hasStartMenuShortcut == hasStartMenuShortcut;
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(installDir, hasDesktopShortcut, hasStartMenuShortcut);
+}
+
 /// Transport abstraction over the Windows native `MethodChannel` so
 /// [DesktopTrayService] can be unit-tested without a Win32 host window.
 abstract interface class DesktopShellTransport {
   void setCommandHandler(void Function(String command)? handler);
-  Future<void> invoke(String method, [Object? arguments]);
+  void setWindowStateHandler(void Function(Map<Object?, Object?> state)? handler);
+  Future<Object?> invoke(String method, [Object? arguments]);
 }
 
 final class MethodChannelDesktopShellTransport
@@ -32,13 +99,19 @@ final class MethodChannelDesktopShellTransport
   }
 
   final MethodChannel _channel;
-  void Function(String command)? _handler;
+  void Function(String command)? _commandHandler;
+  void Function(Map<Object?, Object?> state)? _windowStateHandler;
 
   Future<Object?> _onCall(MethodCall call) async {
     if (call.method == 'onDesktopCommand') {
       final Object? raw = call.arguments;
-      if (raw is String && _handler != null) {
-        _handler!(raw);
+      if (raw is String && _commandHandler != null) {
+        _commandHandler!(raw);
+      }
+    } else if (call.method == 'onWindowStateChanged') {
+      final Object? raw = call.arguments;
+      if (raw is Map<Object?, Object?> && _windowStateHandler != null) {
+        _windowStateHandler!(raw);
       }
     }
     return null;
@@ -46,17 +119,24 @@ final class MethodChannelDesktopShellTransport
 
   @override
   void setCommandHandler(void Function(String command)? handler) {
-    _handler = handler;
+    _commandHandler = handler;
   }
 
   @override
-  Future<void> invoke(String method, [Object? arguments]) async {
-    await _channel.invokeMethod<Object?>(method, arguments);
+  void setWindowStateHandler(
+    void Function(Map<Object?, Object?> state)? handler,
+  ) {
+    _windowStateHandler = handler;
+  }
+
+  @override
+  Future<Object?> invoke(String method, [Object? arguments]) async {
+    return _channel.invokeMethod<Object?>(method, arguments);
   }
 }
 
-/// Windows Desktop System Tray, window chrome theme, close-to-tray policy, and
-/// hardware media key adapter.
+/// Windows Desktop System Tray, frameless window chrome controller, close-to-tray
+/// policy, and hardware media key adapter.
 ///
 /// Silently acts as a no-op on Android and non-Windows platforms.
 final class DesktopTrayService {
@@ -70,19 +150,26 @@ final class DesktopTrayService {
                ? MethodChannelDesktopShellTransport()
                : null) {
     _transport?.setCommandHandler(_handleRawCommand);
+    _transport?.setWindowStateHandler(_handleRawWindowState);
   }
 
   final bool _isSupported;
   final DesktopShellTransport? _transport;
   final StreamController<DesktopShellCommand> _commandController =
       StreamController<DesktopShellCommand>.broadcast();
+  final StreamController<DesktopWindowState> _windowStateController =
+      StreamController<DesktopWindowState>.broadcast();
 
+  DesktopWindowState _windowState = const DesktopWindowState();
   String? _lastSyncedSignature;
   bool _disposed = false;
 
   bool get isSupported => _isSupported;
+  DesktopWindowState get currentWindowState => _windowState;
 
   Stream<DesktopShellCommand> get commandStream => _commandController.stream;
+  Stream<DesktopWindowState> get windowStateStream =>
+      _windowStateController.stream;
 
   void _handleRawCommand(String raw) {
     if (_disposed) {
@@ -100,6 +187,34 @@ final class DesktopTrayService {
     if (cmd != null) {
       _commandController.add(cmd);
     }
+  }
+
+  void _handleRawWindowState(Map<Object?, Object?> raw) {
+    if (_disposed) {
+      return;
+    }
+    final DesktopWindowState next = DesktopWindowState(
+      isMaximized: raw['isMaximized'] == true,
+      isHidden: raw['isHidden'] == true,
+    );
+    if (next != _windowState) {
+      _windowState = next;
+      _windowStateController.add(next);
+    }
+  }
+
+  /// Queries the initial native window maximized/hidden state.
+  Future<DesktopWindowState> queryWindowState() async {
+    if (_disposed || !_isSupported || _transport == null) {
+      return _windowState;
+    }
+    try {
+      final Object? raw = await _transport.invoke('getWindowState');
+      if (raw is Map<Object?, Object?>) {
+        _handleRawWindowState(raw);
+      }
+    } catch (_) {}
+    return _windowState;
   }
 
   /// Synchronizes native System Tray tooltip, localized menu labels, enabled
@@ -162,6 +277,119 @@ final class DesktopTrayService {
     }
   }
 
+  /// Initiates a native Win32 Aero-Snap titlebar drag from the current pointer.
+  Future<void> startWindowDrag() async {
+    if (_disposed || !_isSupported || _transport == null) {
+      return;
+    }
+    try {
+      await _transport.invoke('startWindowDrag');
+    } catch (_) {}
+  }
+
+  /// Initiates a native top-edge resize (`top`, `topLeft`, or `topRight`).
+  Future<void> startWindowResize(String edge) async {
+    if (_disposed || !_isSupported || _transport == null) {
+      return;
+    }
+    try {
+      await _transport.invoke('startWindowResize', edge);
+    } catch (_) {}
+  }
+
+  /// Minimizes the main Windows window to the taskbar.
+  Future<void> minimizeWindow() async {
+    if (_disposed || !_isSupported || _transport == null) {
+      return;
+    }
+    try {
+      await _transport.invoke('minimizeWindow');
+    } catch (_) {}
+  }
+
+  /// Toggles between maximized and restored state on Windows Desktop.
+  Future<void> toggleMaximizeWindow() async {
+    if (_disposed || !_isSupported || _transport == null) {
+      return;
+    }
+    try {
+      await _transport.invoke('toggleMaximizeWindow');
+    } catch (_) {}
+  }
+
+  /// Closes the window via `WM_CLOSE`, honoring the user's close-to-tray policy.
+  Future<void> closeWindow() async {
+    if (_disposed || !_isSupported || _transport == null) {
+      return;
+    }
+    try {
+      await _transport.invoke('closeWindow');
+    } catch (_) {}
+  }
+
+  /// Queries the active executable install directory and Desktop / Start Menu
+  /// shortcut status on Windows.
+  Future<DesktopIntegrationState> queryDesktopIntegration() async {
+    if (_disposed || !_isSupported || _transport == null) {
+      return const DesktopIntegrationState();
+    }
+    try {
+      final Object? raw = await _transport.invoke('getDesktopIntegrationState');
+      if (raw is Map<Object?, Object?>) {
+        return DesktopIntegrationState.fromRawMap(raw);
+      }
+    } catch (_) {}
+    return const DesktopIntegrationState();
+  }
+
+  /// Creates or removes the Windows Desktop shortcut (`Deadwax.lnk`).
+  Future<DesktopIntegrationState> setDesktopShortcut({
+    required bool enabled,
+  }) async {
+    if (_disposed || !_isSupported || _transport == null) {
+      return const DesktopIntegrationState();
+    }
+    try {
+      final Object? raw = await _transport.invoke(
+        'setDesktopShortcut',
+        enabled,
+      );
+      if (raw is Map<Object?, Object?>) {
+        return DesktopIntegrationState.fromRawMap(raw);
+      }
+    } catch (_) {}
+    return const DesktopIntegrationState();
+  }
+
+  /// Creates or removes the Windows Start Menu shortcut (`Deadwax.lnk`).
+  Future<DesktopIntegrationState> setStartMenuShortcut({
+    required bool enabled,
+  }) async {
+    if (_disposed || !_isSupported || _transport == null) {
+      return const DesktopIntegrationState();
+    }
+    try {
+      final Object? raw = await _transport.invoke(
+        'setStartMenuShortcut',
+        enabled,
+      );
+      if (raw is Map<Object?, Object?>) {
+        return DesktopIntegrationState.fromRawMap(raw);
+      }
+    } catch (_) {}
+    return const DesktopIntegrationState();
+  }
+
+  /// Opens the current Windows installation directory in File Explorer.
+  Future<void> openInstallDirectory() async {
+    if (_disposed || !_isSupported || _transport == null) {
+      return;
+    }
+    try {
+      await _transport.invoke('openInstallDirectory');
+    } catch (_) {}
+  }
+
   /// Updates the native Win32 titlebar dark/light DWM attribute.
   Future<void> setWindowTheme({required bool isDark}) async {
     if (_disposed || !_isSupported || _transport == null) {
@@ -208,6 +436,8 @@ final class DesktopTrayService {
     }
     _disposed = true;
     _transport?.setCommandHandler(null);
+    _transport?.setWindowStateHandler(null);
     await _commandController.close();
+    await _windowStateController.close();
   }
 }
