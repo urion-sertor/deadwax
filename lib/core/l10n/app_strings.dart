@@ -348,6 +348,7 @@ final class AppStrings {
       ? 'Detección automática activa por metadatos normalizados. Puedes desactivar los skins de forma global o asignar manualmente cualquier skin por disco desde Ajustes.'
       : 'Automatic normalized metadata matching is active. You can toggle skins globally or assign any skin per album from Settings.';
   String get skinStatusAvailable => _isEs ? 'DISPONIBLE' : 'AVAILABLE';
+  String get skinStatusComingSoon => _isEs ? 'PRÓXIMAMENTE' : 'COMING SOON';
   String get skinStatusComingS05 =>
       _isEs ? 'PRÓXIMAMENTE · S-05' : 'COMING IN S-05';
   String get skinStatusFallback => _isEs ? 'BASE · FALLBACK' : 'BASE · FALLBACK';
@@ -473,4 +474,16 @@ final class AppStrings {
   String get unsupportedFormatError => _isEs
       ? 'Formato de archivo no soportado.'
       : 'Unsupported audio file format.';
+
+  // Third-Party Licenses & About
+  String get licensesSectionTitle =>
+      _isEs ? 'LICENCIAS Y CÓDIGO DE TERCEROS' : 'LICENSES & THIRD-PARTY NOTICES';
+  String get licensesSectionSubtitle => _isEs
+      ? 'Deadwax es software propietario (All Rights Reserved) y enlaza dinámicamente motores multimedia LGPL y tipografías libres SIL OFL.'
+      : 'Deadwax is proprietary software (All Rights Reserved) and dynamically links LGPL multimedia engines and SIL OFL fonts.';
+  String get openLicensesAction =>
+      _isEs ? 'VER LICENCIAS DE TERCEROS' : 'VIEW THIRD-PARTY LICENSES';
+  String get licensesDialogTitle =>
+      _isEs ? 'LICENCIAS DE TERCEROS' : 'THIRD-PARTY LICENSES';
+  String get licensesCloseAction => _isEs ? 'CERRAR' : 'CLOSE';
 }

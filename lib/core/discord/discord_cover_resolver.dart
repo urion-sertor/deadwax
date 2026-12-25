@@ -73,19 +73,63 @@ abstract final class DiscordCoverValidator {
     return null;
   }
 
+  static final RegExp _ipv4Pattern = RegExp(
+    r'^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$',
+  );
+  static const int maxCoverUrlLength = 256;
+
   /// Returns `true` when [value] is a valid public `https://` URL accepted by
-  /// Discord IPC (`assets.large_image`).
+  /// Discord IPC (`assets.large_image`), rejecting loopback/private hosts,
+  /// embedded credentials, and overlong URLs.
   static bool isValidHttpsCoverUrl(String value) {
     final String trimmed = value.trim();
-    if (!trimmed.toLowerCase().startsWith('https://')) {
+    if (trimmed.length > maxCoverUrlLength ||
+        !trimmed.toLowerCase().startsWith('https://')) {
       return false;
     }
     final Uri? uri = Uri.tryParse(trimmed);
-    if (uri == null || uri.scheme != 'https') {
+    if (uri == null || uri.scheme != 'https' || uri.userInfo.isNotEmpty) {
       return false;
     }
-    final String host = uri.host.trim();
-    return host.isNotEmpty && host.contains('.');
+    final String host = uri.host.trim().toLowerCase();
+    if (host.isEmpty || !host.contains('.') || host.contains(':')) {
+      return false;
+    }
+    if (host == 'localhost' ||
+        host.endsWith('.localhost') ||
+        host.endsWith('.local') ||
+        host.endsWith('.internal')) {
+      return false;
+    }
+    final RegExpMatch? ipv4 = _ipv4Pattern.firstMatch(host);
+    if (ipv4 != null) {
+      final int? a = int.tryParse(ipv4.group(1)!);
+      final int? b = int.tryParse(ipv4.group(2)!);
+      final int? c = int.tryParse(ipv4.group(3)!);
+      final int? d = int.tryParse(ipv4.group(4)!);
+      if (a == null ||
+          b == null ||
+          c == null ||
+          d == null ||
+          a > 255 ||
+          b > 255 ||
+          c > 255 ||
+          d > 255) {
+        return false;
+      }
+      final bool isPrivateOrReserved =
+          a == 0 ||
+          a == 10 ||
+          a == 127 ||
+          (a == 100 && b >= 64 && b <= 127) ||
+          (a == 169 && b == 254) ||
+          (a == 172 && b >= 16 && b <= 31) ||
+          (a == 192 && b == 168);
+      if (isPrivateOrReserved) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /// Returns `true` when [value] is a valid Discord Developer App asset key.

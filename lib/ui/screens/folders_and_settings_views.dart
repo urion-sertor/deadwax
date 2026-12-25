@@ -1216,10 +1216,180 @@ class _SettingsViewState extends State<SettingsView> {
                   ),
               ],
             ],
+            const SizedBox(height: 28),
+            Container(height: 1, color: tokens.borderHairline),
+            const SizedBox(height: 24),
+
+            // 5. Third-Party Licenses & Legal Attributions
+            _SectionHeader(
+              title: strings.licensesSectionTitle,
+              tokens: tokens,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              strings.licensesSectionSubtitle,
+              style: tokens.ui(
+                size: 12.5,
+                color: tokens.inkSecondary,
+                height: 1.45,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                key: const Key('open-licenses-button'),
+                onPressed: () => _showThirdPartyLicensesDialog(
+                  context: context,
+                  tokens: tokens,
+                  strings: strings,
+                ),
+                style: OutlinedButton.styleFrom(
+                  enabledMouseCursor: SystemMouseCursors.click,
+                  foregroundColor: tokens.inkPrimary,
+                  side: BorderSide(color: tokens.borderHairline),
+                  shape: const RoundedRectangleBorder(
+                    borderRadius: BorderRadius.all(Radius.circular(2)),
+                  ),
+                ),
+                icon: const Icon(Icons.description_outlined, size: 15),
+                label: Text(
+                  strings.openLicensesAction,
+                  style: tokens.mono(size: 10.5, color: tokens.inkPrimary),
+                ),
+              ),
+            ),
             const SizedBox(height: 36),
           ],
         ),
       ),
+    );
+  }
+
+  Future<void> _showThirdPartyLicensesDialog({
+    required BuildContext context,
+    required DeadwaxTokens tokens,
+    required AppStrings strings,
+  }) {
+    const List<({String name, String license, String detail})> entries =
+        <({String name, String license, String detail})>[
+          (
+            name: 'libmpv (mpv) & FFmpeg',
+            license: 'LGPL-2.1-or-later / LGPL-3.0',
+            detail:
+                'Audio-only native libraries bundled dynamically via media_kit_libs_audio (libmpv-2.dll / libmpv.so). Source & build recipes: github.com/mpv-player/mpv, ffmpeg.org, github.com/media-kit/libmpv-win32-audio-build & libmpv-android-audio-build.',
+          ),
+          (
+            name: 'media_kit · audio_service · audio_session · file_picker',
+            license: 'MIT License',
+            detail:
+                'Cross-platform Dart/Flutter plugins for playback, background audio, and folder selection.',
+          ),
+          (
+            name: 'Flutter SDK · Dart ffi · path',
+            license: 'BSD 3-Clause License',
+            detail: 'UI toolkit, rendering engine, and core Dart packages.',
+          ),
+          (
+            name: 'Syne · DM Sans · JetBrains Mono · Caprasimo · IBM Plex Mono · Jost',
+            license: 'SIL Open Font License 1.1',
+            detail:
+                'Bundled offline typography with full OFL texts included in assets/fonts/.',
+          ),
+        ];
+
+    return showDialog<void>(
+      context: context,
+      builder: (BuildContext dialogContext) {
+        return Dialog(
+          backgroundColor: tokens.bgSurface,
+          shape: RoundedRectangleBorder(
+            borderRadius: const BorderRadius.all(Radius.circular(2)),
+            side: BorderSide(color: tokens.borderHairline),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560, maxHeight: 540),
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Text(
+                    strings.licensesDialogTitle,
+                    style: tokens.mono(
+                      size: 11,
+                      weight: FontWeight.w600,
+                      color: tokens.inkPrimary,
+                      letterSpacing: 1.2,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Container(height: 1, color: tokens.borderHairline),
+                  const SizedBox(height: 12),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          for (final entry in entries) ...<Widget>[
+                            Text(
+                              entry.name,
+                              style: tokens.ui(
+                                size: 13,
+                                weight: FontWeight.w600,
+                                color: tokens.inkPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              entry.license,
+                              style: tokens.mono(
+                                size: 10,
+                                color: tokens.stateLive,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              entry.detail,
+                              style: tokens.ui(
+                                size: 12,
+                                color: tokens.inkSecondary,
+                                height: 1.45,
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                  Container(height: 1, color: tokens.borderHairline),
+                  const SizedBox(height: 12),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.of(dialogContext).pop(),
+                      style: OutlinedButton.styleFrom(
+                        enabledMouseCursor: SystemMouseCursors.click,
+                        foregroundColor: tokens.inkPrimary,
+                        side: BorderSide(color: tokens.borderHairline),
+                        shape: const RoundedRectangleBorder(
+                          borderRadius: BorderRadius.all(Radius.circular(2)),
+                        ),
+                      ),
+                      child: Text(
+                        strings.licensesCloseAction,
+                        style: tokens.mono(size: 10.5, color: tokens.inkPrimary),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -1333,7 +1503,7 @@ class _SettingsSkinChip extends StatelessWidget {
         ? spec.previewSwatches[2]
         : tokens.inkSecondary;
     final String status = !spec.isImplemented
-        ? 'S-05'
+        ? strings.skinStatusComingSoon
         : (matchedAlbums.isNotEmpty
               ? '${matchedAlbums.length}'
               : strings.skinStatusAvailable);

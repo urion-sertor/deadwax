@@ -201,10 +201,13 @@ iscc /DMyAppVersion=1.0.0 windows/installer/deadwax.iss
 flutter build apk --release
 ```
 
-Pushing a semantic version tag (`v*`, e.g. `git tag v1.0.0 && git push origin v1.0.0`) automatically runs [`.github/workflows/release.yml`](.github/workflows/release.yml) to build and publish a GitHub Release containing:
+Pushing a semantic version tag (`v*`, e.g. `git tag v1.0.1 && git push origin v1.0.1`) automatically runs [`.github/workflows/release.yml`](.github/workflows/release.yml) to build and publish a GitHub Release containing:
 - `Deadwax-Setup-vX.Y.Z-windows-x64.exe` (Inno Setup per-user installer with Start Menu & Desktop shortcuts)
 - `Deadwax-vX.Y.Z-windows-x64-portable.zip`
-- `Deadwax-vX.Y.Z-android.apk` (signed with your persistent keystore when `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, and `ANDROID_KEY_ALIAS` are configured as repository secrets)
+- `Deadwax-vX.Y.Z-android.apk` (strictly requires `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, and `ANDROID_KEY_ALIAS` repository secrets so releases never fall back to a debug key)
+- `SHA256SUMS.txt` (integrity checksums for every release binary)
+
+> **Windows SmartScreen notice:** Because indie GitHub Releases are not signed with a commercial EV certificate, Windows Defender SmartScreen may show a warning on first launch (*More info → Run anyway*). You can verify every download against `SHA256SUMS.txt`.
 
 ### Optional: Discord Rich Presence (Windows)
 1. Copy `.env.example` to `.env` (gitignored) and set your Discord Application ID:
@@ -238,8 +241,11 @@ When `android/key.properties` is absent (such as on stateless CI runners), [`and
 
 ---
 
-## License
+## License & Disclaimers
 
 Copyright © 2026 Oriol Torres (`urion-sertor`). **All Rights Reserved.**
 
 This repository is public as a technical portfolio and engineering case study. You may read the source code, architecture, and tests, and download official releases for personal, non-commercial use, but no license is granted to copy, modify, redistribute, or use this software or its assets commercially without explicit written permission.
+
+- **Third-Party Open Source Licenses:** Deadwax dynamically links `libmpv` / `FFmpeg` (LGPL) via `media_kit` (MIT) and bundles SIL OFL 1.1 fonts. Full attributions and source-code links are listed in [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) and accessible inside the app under **Settings → Licenses**.
+- **Non-Affiliation Disclaimer:** Deadwax is an independent, fan-made local audio player. Per-album skin presets react solely to local metadata owned by the user; no copyrighted audio, artwork, or lyrics are bundled or distributed, and this project is not affiliated with or endorsed by any recording artist, record label, or Discord Inc.
