@@ -22,6 +22,46 @@
 
 ---
 
+## Interface & Theme Engine Preview
+
+> All showcase screenshots use **original, copyright-free geometric specimen artwork** rendered directly in Deadwax (Windows Desktop & Android).
+
+<p align="center">
+  <img src="docs/screenshots/desktop-shelf.png" alt="Deadwax Windows Desktop — Archival Museum Shelf" width="100%" />
+</p>
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/desktop-nostalgia.png" alt="nostalgia, ULTRA. Artisanal Skin" width="100%" /><br/>
+      <sub><strong><code>nostalgia, ULTRA.</code></strong> — 35mm pine &amp; E30 orange atmosphere, <em>Chrome Type II</em> cassette artifact &amp; direct <code>.rtf</code> liner notes.</sub>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/desktop-endless.png" alt="ENDLESS Monochrome Gapless Stream Skin" width="100%" /><br/>
+      <sub><strong><code>ENDLESS</code></strong> — Brutalist monochrome VHS scanlines, interactive <code>● GAPLESS STREAM</code> <code>.cue</code> chapters &amp; split tracklist panel.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2">
+      <img src="docs/screenshots/desktop-skins.png" alt="Deadwax Theme Engine Skins Catalog" width="100%" /><br/>
+      <sub><strong>Theme Engine Catalog</strong> — Live visual specimens, typography stacks, palettes, and per-album skin overrides.</sub>
+    </td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/screenshots/mobile-shelf.png" alt="Android Shelf" width="29%" />
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/mobile-now-playing.png" alt="Android Now Playing Skin" width="29%" />
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/mobile-queue.png" alt="Android Up Next Queue Sheet" width="29%" />
+</p>
+<p align="center">
+  <sub><strong>Android Mobile</strong> — One-handed 2-column gallery, full-bleed per-album Now Playing, and Spotify-model 3-block <em>Up Next</em> queue.</sub>
+</p>
+
+---
+
 ## Why Deadwax?
 
 Streaming platforms leave out some of the most culturally important recordings — archival mixtapes, unofficial bootlegs, single-file visual albums, demos, and personal physical rips. Most local players treat those records like sterile spreadsheets.

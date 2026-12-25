@@ -22,6 +22,46 @@
 
 ---
 
+## Vista previa de interfaz y *Theme Engine*
+
+> Todas las capturas utilizan **carátulas geométricas originales de muestra 100 % libres de derechos**, renderizadas directamente en Deadwax (Windows Desktop y Android).
+
+<p align="center">
+  <img src="docs/screenshots/desktop-shelf.png" alt="Deadwax Windows Desktop — Colección Archival Museum" width="100%" />
+</p>
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/desktop-nostalgia.png" alt="Skin artesanal nostalgia, ULTRA." width="100%" /><br/>
+      <sub><strong><code>nostalgia, ULTRA.</code></strong> — Atmósfera 35mm pino y naranja E30, cassette <em>Chrome Type II</em> y acceso directo al libreto <code>.rtf</code>.</sub>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/desktop-endless.png" alt="Skin monocromo ENDLESS Gapless Stream" width="100%" /><br/>
+      <sub><strong><code>ENDLESS</code></strong> — Monocromo brutalista con <em>scanlines</em> VHS, capítulos <code>.cue</code> clicables (<code>● GAPLESS STREAM</code>) y panel dividido.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2">
+      <img src="docs/screenshots/desktop-skins.png" alt="Catálogo Theme Engine Skins" width="100%" /><br/>
+      <sub><strong>Catálogo del Theme Engine</strong> — Especímenes visuales en vivo, tipografías, paletas y <em>overrides</em> manuales por álbum.</sub>
+    </td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/screenshots/mobile-shelf.png" alt="Colección Android" width="29%" />
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/mobile-now-playing.png" alt="Sonando Android con skin" width="29%" />
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/mobile-queue.png" alt="Cola A continuación Android" width="29%" />
+</p>
+<p align="center">
+  <sub><strong>Android Mobile</strong> — Estantería a una mano en 2 columnas, <em>Sonando</em> a pantalla completa con skin activo y cola editable en 3 bloques.</sub>
+</p>
+
+---
+
 ## ¿Por qué Deadwax?
 
 Las plataformas de streaming dejan fuera discos clave de la cultura musical: mixtapes de archivo, *bootlegs*, álbumes visuales en archivo único, maquetas y ripeos propios. La mayoría de reproductores locales tratan esas obras como hojas de cálculo frías.
