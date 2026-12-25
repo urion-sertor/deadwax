@@ -25,9 +25,17 @@ jobs:
 
       - name: Resolve version
         id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
         shell: pwsh
         run: |
-          $rawTag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
+          $rawTag = if ($env:EVENT_NAME -eq "workflow_dispatch") { $env:INPUT_TAG } else { $env:REF_NAME }
+          if ([string]::IsNullOrWhiteSpace($rawTag)) {
+            Write-Error "Missing release tag."
+            exit 1
+          }
           $ver = $rawTag.TrimStart('v')
           echo "tag=$rawTag" >> $env:GITHUB_OUTPUT
           echo "version=$ver" >> $env:GITHUB_OUTPUT
@@ -84,9 +92,22 @@ jobs:
 
       - name: Resolve version
         id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
         shell: bash
         run: |
-          RAW_TAG="${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
+          set -euo pipefail
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            RAW_TAG="${INPUT_TAG}"
+          else
+            RAW_TAG="${REF_NAME}"
+          fi
+          if [ -z "${RAW_TAG}" ]; then
+            echo "::error::Missing release tag."
+            exit 1
+          fi
           echo "tag=${RAW_TAG}" >> "$GITHUB_OUTPUT"
           echo "version=${RAW_TAG#v}" >> "$GITHUB_OUTPUT"
 
@@ -105,7 +126,7 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Restore Android release keystore from repository secrets (if configured)
+      - name: Restore Android release keystore from repository secrets (required)
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -113,14 +134,15 @@ jobs:
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         shell: bash
         run: |
-          if [ -n "${KEYSTORE_B64}" ] && [ -n "${STORE_PASS}" ] && [ -n "${KEY_PASS}" ] && [ -n "${KEY_ALIAS}" ]; then
-            echo "${KEYSTORE_B64}" | base64 --decode > android/deadwax-release.jks
-            printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=deadwax-release.jks\n' \
-              "${STORE_PASS}" "${KEY_PASS}" "${KEY_ALIAS}" > android/key.properties
-            echo "Configured release signing from GitHub secrets."
-          else
-            echo "No Android release signing secrets set; Gradle will fall back to debug signing."
+          set -euo pipefail
+          if [ -z "${KEYSTORE_B64}" ] || [ -z "${STORE_PASS}" ] || [ -z "${KEY_PASS}" ] || [ -z "${KEY_ALIAS}" ]; then
+            echo "::error::Missing Android release signing secrets (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_PASSWORD, ANDROID_KEY_ALIAS). Refusing to publish a debug-signed release APK."
+            exit 1
           fi
+          echo "${KEYSTORE_B64}" | base64 --decode > android/deadwax-release.jks
+          printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=deadwax-release.jks\n' \
+            "${STORE_PASS}" "${KEY_PASS}" "${KEY_ALIAS}" > android/key.properties
+          echo "Configured Android release signing from GitHub secrets."
 
       - name: Install dependencies
         run: flutter pub get
@@ -161,18 +183,45 @@ jobs:
           name: android-release
           path: dist
 
+      - name: Generate SHA-256 checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
+
       - name: Publish Release with binaries
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
         shell: bash
         run: |
-          RAW_TAG="${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
+          set -euo pipefail
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            RAW_TAG="${INPUT_TAG}"
+          else
+            RAW_TAG="${REF_NAME}"
+          fi
+          if [ -z "${RAW_TAG}" ]; then
+            echo "::error::Missing release tag."
+            exit 1
+          fi
+          NOTES=$(cat <<'EOF'
+          ### Downloads & Verification
+          - **Windows:** `Deadwax-Setup-*-windows-x64.exe` (installer) or `Deadwax-*-windows-x64-portable.zip`. Because this indie release is not signed with a commercial EV certificate, Windows Defender SmartScreen may display an initial warning (*More info → Run anyway*). You can verify binary integrity with `SHA256SUMS.txt`.
+          - **Android:** `Deadwax-*-android.apk` (signed with Deadwax's persistent release key for seamless updates).
+          - **Third-Party Licenses:** Bundles dynamically linked `libmpv` / `FFmpeg` (LGPL) and SIL OFL fonts — see [`THIRD_PARTY_LICENSES.md`](https://github.com/urion-sertor/deadwax/blob/main/THIRD_PARTY_LICENSES.md).
+          EOF
+          )
           if gh release view "${RAW_TAG}" >/dev/null 2>&1; then
             gh release upload "${RAW_TAG}" dist/* --clobber
           else
             gh release create "${RAW_TAG}" dist/* \
               --title "Deadwax ${RAW_TAG}" \
+              --notes "${NOTES}" \
               --generate-notes \
               --latest
           fi

@@ -1,7 +1,7 @@
 ; Deadwax — Windows Desktop Installer (Inno Setup 6)
 ; Lets the user choose the installation folder and Desktop / Start Menu
 ; shortcuts during setup, using the official Run-Out Groove icon and preserving
-; `%APPDATA%\Deadwax` cleanly across future upgrades.
+; `%LOCALAPPDATA%\Deadwax` cleanly across future upgrades.
 
 #ifndef MyAppVersion
   #define MyAppVersion "1.0.0"

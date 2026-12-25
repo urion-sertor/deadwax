@@ -9,7 +9,7 @@ on:
       - 'assets/**'
       - 'android/**'
       - 'windows/**'
-      - 'lib/services/**'
+      - 'lib/**'
       - '.github/workflows/build.yml'
   pull_request:
     branches: [main]
@@ -19,7 +19,7 @@ on:
       - 'assets/**'
       - 'android/**'
       - 'windows/**'
-      - 'lib/services/**'
+      - 'lib/**'
       - '.github/workflows/build.yml'
   workflow_dispatch:
 

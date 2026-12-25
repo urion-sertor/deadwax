@@ -60,6 +60,7 @@ class _MarqueeTextState extends State<MarqueeText> {
 
   void _resetScroll() {
     _cancelCycle();
+    _isOverflowing = false;
     if (_scrollController.hasClients) {
       _scrollController.jumpTo(0);
     }
@@ -139,7 +140,9 @@ class _MarqueeTextState extends State<MarqueeText> {
       textDirection: Directionality.of(context),
       textScaler: MediaQuery.textScalerOf(context),
     )..layout();
-    return painter.width;
+    final double width = painter.width;
+    painter.dispose();
+    return width;
   }
 
   @override

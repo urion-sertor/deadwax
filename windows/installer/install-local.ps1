@@ -1,7 +1,7 @@
 ﻿# Installs the locally built Windows Release bundle into `%LOCALAPPDATA%\Programs\Deadwax`
 # and creates Start Menu + Desktop shortcuts with the official Run-Out Groove icon.
 # Matches the exact install directory used by `deadwax.iss` (Inno Setup), so future
-# GitHub Release installers upgrade cleanly in place without touching `%APPDATA%\Deadwax`.
+# GitHub Release installers upgrade cleanly in place without touching `%LOCALAPPDATA%\Deadwax`.
 
 param(
   [switch]$NoDesktopShortcut

@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('Architecture boundaries (AGENTS.md & SPEC.md)', () {
-    test('lib/core/ contains pure Dart only with zero forbidden imports', () {
+    test('lib/core/ contains pure Dart only (strict allowlist of imports)', () {
       final Directory coreDir = Directory('lib/core');
       expect(coreDir.existsSync(), isTrue, reason: 'lib/core must exist.');
 
@@ -16,33 +16,38 @@ void main() {
 
       expect(dartFiles, isNotEmpty, reason: 'lib/core must contain Dart files.');
 
-      const List<String> forbiddenPatterns = <String>[
-        'package:flutter/',
-        'package:material_ui/',
-        'package:media_kit/',
-        'package:audio_service/',
-        'package:audio_session/',
-        'package:file_picker/',
-        'package:ffi/',
-        'dart:io',
-        'dart:ffi',
-        'dart:ui',
-        '/services/',
-        '/ui/',
-      ];
+      const Set<String> allowedDartStdlib = <String>{
+        'dart:collection',
+        'dart:convert',
+        'dart:core',
+        'dart:math',
+        'dart:typed_data',
+      };
+
+      final RegExp directivePattern = RegExp(
+        r'''^\s*(?:import|export)\s+['"]([^'"]+)['"]''',
+      );
 
       final List<String> violations = <String>[];
       for (final File file in dartFiles) {
         final List<String> lines = file.readAsLinesSync();
         for (int index = 0; index < lines.length; index++) {
-          final String trimmed = lines[index].trim();
-          if (!trimmed.startsWith('import ') && !trimmed.startsWith('export ')) {
+          final RegExpMatch? match = directivePattern.firstMatch(lines[index]);
+          if (match == null) {
             continue;
           }
-          for (final String forbidden in forbiddenPatterns) {
-            if (trimmed.contains(forbidden)) {
-              violations.add('${file.path}:${index + 1}: $trimmed');
-            }
+          final String uri = match.group(1)!.trim();
+          final bool isAllowedStdlib = allowedDartStdlib.contains(uri);
+          final bool isSafeRelative =
+              !uri.contains(':') &&
+              !uri.contains('/services/') &&
+              !uri.contains('/ui/') &&
+              !uri.startsWith('services/') &&
+              !uri.startsWith('ui/') &&
+              !uri.startsWith('../../');
+
+          if (!isAllowedStdlib && !isSafeRelative) {
+            violations.add('${file.path}:${index + 1}: ${lines[index].trim()}');
           }
         }
       }
@@ -50,7 +55,46 @@ void main() {
       expect(
         violations,
         isEmpty,
-        reason: 'Forbidden imports found in lib/core:\n${violations.join('\n')}',
+        reason: 'Non-allowlisted imports found in lib/core:\n${violations.join('\n')}',
+      );
+    });
+
+    test('lib/services/ never imports UI layer or material_ui widgets', () {
+      final Directory servicesDir = Directory('lib/services');
+      expect(servicesDir.existsSync(), isTrue);
+
+      final List<File> dartFiles = servicesDir
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((File file) => file.path.endsWith('.dart'))
+          .toList();
+
+      final RegExp directivePattern = RegExp(
+        r'''^\s*(?:import|export)\s+['"]([^'"]+)['"]''',
+      );
+      final List<String> violations = <String>[];
+      for (final File file in dartFiles) {
+        final List<String> lines = file.readAsLinesSync();
+        for (int index = 0; index < lines.length; index++) {
+          final RegExpMatch? match = directivePattern.firstMatch(lines[index]);
+          if (match == null) {
+            continue;
+          }
+          final String uri = match.group(1)!.trim();
+          if (uri.contains('/ui/') ||
+              uri.startsWith('ui/') ||
+              uri.startsWith('package:material_ui/') ||
+              uri.startsWith('package:flutter/material.dart') ||
+              uri.startsWith('package:flutter/widgets.dart')) {
+            violations.add('${file.path}:${index + 1}: ${lines[index].trim()}');
+          }
+        }
+      }
+
+      expect(
+        violations,
+        isEmpty,
+        reason: 'Forbidden UI imports found in lib/services:\n${violations.join('\n')}',
       );
     });
   });

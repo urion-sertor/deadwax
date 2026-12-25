@@ -30,6 +30,14 @@ void main() {
         r'C:\Music\nostalcover.png',
         '/storage/emulated/0/Music/cover.jpg',
         'https://localhost/cover.jpg',
+        'https://127.0.0.1/cover.jpg',
+        'https://169.254.169.254/latest/meta-data',
+        'https://192.168.1.10/cover.jpg',
+        'https://10.0.0.5/cover.jpg',
+        'https://172.16.0.1/cover.jpg',
+        'https://[::1]/cover.jpg',
+        'https://user:pass@cdn.example.com/cover.jpg',
+        'https://host.local/cover.jpg',
         'invalid spaces key',
       ];
       for (final String value in invalid) {
@@ -39,6 +47,10 @@ void main() {
           reason: 'Should reject "$value"',
         );
       }
+
+      final String overlong =
+          'https://cdn.example.com/${List<String>.filled(250, 'a').join()}.jpg';
+      expect(DiscordCoverValidator.normalizeValidValue(overlong), isNull);
     });
   });
 
